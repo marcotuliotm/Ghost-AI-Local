@@ -12,6 +12,7 @@ import { fillSuggestReplyPrompt, getActivePreset } from '../lib/presets'
 import { buildMeetingNotesRequest, normalizeNotesMarkdown, notesDocument, notesLanguage } from '../lib/notes'
 import { fileStamp, suggestFilename } from '../lib/filename'
 import { DEFAULT_SHORTCUTS, formatAccelerator, isMacPlatform, type ShortcutAction } from '../lib/shortcuts'
+import { modelDisplayName } from '../lib/llamacpp'
 
 // Close a dropdown when clicking outside of it
 function useClickOutside(ref: RefObject<HTMLElement>, open: boolean, close: () => void) {
@@ -220,7 +221,7 @@ export function Overlay({
             <span className="text-body font-semibold text-ghost-text">Ghost AI</span>
             {isConnected && (
               <span className="text-footnote text-ghost-text-muted truncate" title={settings.selectedModel}>
-                {settings.selectedModel}
+                {modelDisplayName(settings.selectedModel)}
               </span>
             )}
           </div>
@@ -333,7 +334,7 @@ export function Overlay({
                     }`}
                   >
                     <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${model.name === settings.selectedModel ? 'bg-ghost-accent' : 'bg-transparent'}`} />
-                    <span className="truncate">{model.name}</span>
+                    <span className="truncate" title={model.name}>{modelDisplayName(model.name)}</span>
                   </button>
                 ))}
               </div>

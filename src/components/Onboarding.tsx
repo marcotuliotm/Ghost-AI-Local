@@ -3,9 +3,13 @@ import type { OllamaModel, Settings } from '../types'
 import { useWhisper } from '../hooks/useWhisper'
 import { missingRequired, setupSteps, SUGGESTED_OLLAMA_MODEL, toPermissionStatus, type PermissionStatus, type SetupStep } from '../lib/onboarding'
 import { formatModelSize, WHISPER_MODELS } from '../lib/whisper'
+import { isLlamaCppModel, modelDisplayName } from '../lib/llamacpp'
+import { BuiltInModels } from './BuiltInModels'
 
 interface OnboardingProps {
   isConnected: boolean
+  // Ollama itself answered (isConnected is also true with a built-in model)
+  ollamaConnected?: boolean
   connectionError: string | null
   models: OllamaModel[]
   settings: Settings
@@ -23,11 +27,12 @@ async function copy(text: string) {
 }
 
 /**
- * First-run setup: Ollama + a local model, microphone and Screen Recording
+ * First-run setup: a local model (Ollama's, or a built-in Gemma 4 downloaded
+ * from huggingface.co and run with llama.cpp), microphone and Screen Recording
  * access, and the Whisper model. Ghost AI never downloads Ollama models itself
  * (that would reach ollama.com); it shows the command to run instead.
  */
-export function Onboarding({ isConnected, connectionError, models, settings, updateSettings, checkConnection, onDone }: OnboardingProps) {
+export function Onboarding({ isConnected, ollamaConnected = isConnected, connectionError, models, settings, updateSettings, checkConnection, onDone }: OnboardingProps) {
   const [micStatus, setMicStatus] = useState<PermissionStatus>('unknown')
   const [screenStatus, setScreenStatus] = useState<PermissionStatus>('unknown')
   const [checking, setChecking] = useState(false)
@@ -58,9 +63,11 @@ export function Onboarding({ isConnected, connectionError, models, settings, upd
     refreshPermissions()
   }
 
+  const builtInCount = models.filter(m => isLlamaCppModel(m.name)).length
   const steps = setupSteps({
-    ollamaConnected: isConnected,
+    ollamaConnected,
     modelCount: models.length,
+    builtInModelCount: builtInCount,
     micStatus,
     screenStatus,
     whisperStatus: whisper.status,
@@ -83,11 +90,15 @@ export function Onboarding({ isConnected, connectionError, models, settings, upd
         </p>
 
         <Step step={step('ollama')}>
-          {isConnected ? (
+          {ollamaConnected ? (
             <Hint>Connected to {settings.ollamaBaseUrl}</Hint>
           ) : (
             <>
-              <Hint>{connectionError ?? 'Install Ollama from ollama.com, then start it:'}</Hint>
+              <Hint>
+                {connectionError ?? (builtInCount > 0
+                  ? 'Not needed with a built-in model. For vision (screenshots) and more models, install Ollama from ollama.com, then start it:'
+                  : 'Install Ollama from ollama.com, then start it — or download a built-in model below:')}
+              </Hint>
               <Command text="ollama serve" />
               <Action onClick={handleCheckOllama} disabled={checking}>{checking ? 'Checking...' : 'Check again'}</Action>
             </>
@@ -96,14 +107,28 @@ export function Onboarding({ isConnected, connectionError, models, settings, upd
 
         <Step step={step('model')}>
           {models.length > 0 ? (
-            <Hint>{models.length} local model{models.length === 1 ? '' : 's'} — using {settings.selectedModel}</Hint>
-          ) : (
+            <Hint>
+              {models.length} local model{models.length === 1 ? '' : 's'} — using{' '}
+              {modelDisplayName(settings.selectedModel)}
+            </Hint>
+          ) : ollamaConnected ? (
             <>
               <Hint>No local model yet. In a terminal, run:</Hint>
               <Command text={`ollama pull ${SUGGESTED_OLLAMA_MODEL}`} />
-              <Action onClick={handleCheckOllama} disabled={checking || !isConnected}>Check again</Action>
+              <Action onClick={handleCheckOllama} disabled={checking}>Check again</Action>
             </>
-          )}
+          ) : null}
+          {!steps.find(s => s.id === 'model')?.done || builtInCount > 0 ? (
+            <>
+              <Hint>Built-in models run inside Ghost AI (llama.cpp), no Ollama needed:</Hint>
+              <BuiltInModels
+                compact
+                selectedModel={settings.selectedModel}
+                onUse={selectedModel => updateSettings({ selectedModel })}
+                onChange={handleCheckOllama}
+              />
+            </>
+          ) : null}
         </Step>
 
         <Step step={step('microphone')}>

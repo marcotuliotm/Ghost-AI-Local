@@ -7,9 +7,10 @@
     "dev": "vite",
     "build": "tsc && vite build && tsc -p tsconfig.node.json",
     "preview": "vite preview",
-    "dist": "npm run build && electron-builder",
-    "dist:mac": "npm run build && electron-builder --mac",
-    "dist:win": "npm run build && electron-builder --win",
+    "dist": "npm run build && npm run llama-server && electron-builder",
+    "dist:mac": "npm run build && npm run llama-server && electron-builder --mac",
+    "dist:win": "npm run build && npm run llama-server && electron-builder --win",
+    "llama-server": "node scripts/build-llama-server.mjs",
     "start": "vite",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -25,6 +26,12 @@
       "dist/**/*",
       "dist-electron/**/*",
       "!node_modules/@huggingface/transformers/.cache/**"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/llama-server",
+        "to": "llama-server"
+      }
     ],
     "mac": {
       "target": [

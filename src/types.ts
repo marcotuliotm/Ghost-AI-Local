@@ -2,6 +2,13 @@
 import type { ShortcutAction, Shortcuts } from './lib/shortcuts'
 import type { DocumentInfo, RetrievedChunk } from './lib/rag'
 import type { Session, SessionSummary } from './lib/sessions'
+import type { LlamaCppInstalledModel } from './lib/llamacpp'
+
+export interface LlamaCppDownloadProgress {
+  id: string
+  downloaded: number
+  total: number
+}
 export interface GhostAPI {
   // Ollama
   ollamaChat: (payload: {
@@ -29,7 +36,19 @@ export interface GhostAPI {
 
   // Connection + local chat models (cloud and embedding-only models filtered
   // out) and local embedding model names, in one call
-  ollamaStatus: (baseUrl: string) => Promise<{ connected: boolean; models: OllamaModel[]; embeddingModels?: string[]; error?: string }>
+  // `models` also lists the downloaded built-in models (llama.cpp/...), and
+  // `connected` is true when Ollama is up or one of them is downloaded;
+  // `ollamaConnected` tells whether Ollama itself answered.
+  ollamaStatus: (baseUrl: string) => Promise<{ connected: boolean; ollamaConnected?: boolean; models: OllamaModel[]; embeddingModels?: string[]; error?: string }>
+
+  // Built-in engine (llama.cpp): downloaded GGUFs and downloads in progress
+  llamaCppList: () => Promise<{ installed: LlamaCppInstalledModel[]; downloads: LlamaCppDownloadProgress[]; engineAvailable?: boolean }>
+  // Download a catalog model from huggingface.co (resolves when it ends)
+  llamaCppDownload: (id: string) => Promise<{ success: boolean; fileName?: string; error?: string; canceled?: boolean }>
+  // Stop a download; the partial file is kept and the next download resumes
+  llamaCppCancel: (id: string) => Promise<{ canceled: boolean }>
+  llamaCppDelete: (fileName: string) => Promise<{ success: boolean; error?: string }>
+  onLlamaCppProgress: (callback: (progress: LlamaCppDownloadProgress) => void) => () => void
 
   // Session history (userData/sessions, written only while saveSessions is on)
   // Whether session files are encrypted (safeStorage); without it nothing is saved

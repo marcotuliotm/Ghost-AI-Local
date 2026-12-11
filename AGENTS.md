@@ -12,7 +12,7 @@ Ghost AI is a **100% local, anonymous AI assistant** built as a macOS overlay ap
 | Frontend | React 18 + TypeScript 5 |
 | Bundler | Vite 6 + vite-plugin-electron |
 | Styling | TailwindCSS 3 |
-| LLM | Ollama (default model: `gemma4:latest`) |
+| LLM | Ollama (default model: `gemma4:latest`), or the built-in engine: llama.cpp's `llama-server` (pinned v1.1.1, bundled) running Gemma 4 GGUFs |
 | Speech-to-Text | `@huggingface/transformers` v4 with Whisper (default `onnx-community/whisper-base`; tiny/base/small and `.en` variants selectable in Settings) |
 | Settings persistence | `electron-store` v8 (`userData/settings.json`) |
 | Speaker ID (diarization) | `@huggingface/transformers` v4 with `Xenova/wavlm-base-plus-sv` |
@@ -27,6 +27,7 @@ Ghost-AI-Local/
 │   ├── main.ts          # Main process: window, tray, shortcuts, IPC, Whisper, settings store
 │   ├── documents.ts     # DocumentStore: read/extract (PDF via unpdf), chunk, embed, index on disk, search
 │   ├── sessions.ts      # SessionStore: one JSON file per saved session in userData/sessions, search, delete
+│   ├── llamacpp.ts      # LlamaCppEngine: built-in models (download/resume, list, delete), llama-server child process, chat queue
 │   └── preload.ts       # contextBridge exposing ghostAPI to renderer
 ├── src/
 │   ├── App.tsx           # Root component, view routing (overlay | settings | help | compact | onboarding | documents | history)
@@ -41,6 +42,7 @@ Ghost-AI-Local/
 │   │   ├── CompactView.tsx   # Compact mode card: latest suggestion, click-through, drag/expand toolbar
 │   │   ├── Markdown.tsx      # Reply rendering: GFM + highlighted code, no links/images/HTML
 │   │   ├── MessageBubble.tsx # Chat message: Markdown reply, collapsible reasoning, copy, Save .md on meeting notes
+│   │   ├── BuiltInModels.tsx # Built-in engine: Gemma 4 catalog, download progress/cancel, Use, Delete
 │   │   ├── Onboarding.tsx    # First-run setup: Ollama + model, mic / Screen Recording, Whisper download
 │   │   ├── ShortcutRecorder.tsx # Click-and-press recorder for a global shortcut
 │   │   ├── Settings.tsx      # Settings panel (model, context window, preset editor, appearance, Whisper model/language, transcription)
@@ -53,6 +55,7 @@ Ghost-AI-Local/
 │   │   ├── useDiarization.ts # Speakers mode: embedding model + clustering → You / A / B / C / Other
 │   │   ├── useAutoSend.ts    # Auto timer: sends only the new text, retries when declined
 │   │   ├── useSessionHistory.ts # Saves the current session (debounced, after streaming) while saveSessions is on
+│   │   ├── useLlamaCpp.ts    # Built-in models: installed list, downloads, actions, llama-server availability
 │   │   └── useWhisper.ts     # Whisper hook: IPC bridge, progress tracking, model/language, reload detection
 │   ├── lib/
 │   │   ├── compact.ts        # Compact window bounds (top-right anchored, kept in the work area; also used by electron/main.ts)
@@ -67,6 +70,7 @@ Ghost-AI-Local/
 │   │   ├── onboarding.ts     # Setup steps (required vs optional) from Ollama/permission/Whisper state
 │   │   ├── ollama.ts         # Local-URL check, cloud-model detection, stream-line parsing (also used by electron/main.ts)
 │   │   ├── presets.ts        # Built-in prompt presets, CRUD, merge/validation, {{transcript}} filling
+│   │   ├── llamacpp.ts       # Built-in engine: Gemma 4 catalog, `llama.cpp/` model names, message conversion, stream parsing (also used by electron/)
 │   │   ├── rag.ts            # Retrieval: chunking, BM25 + embedding hybrid ranking, budget fitting, prompt (also used by electron/)
 │   │   ├── questions.ts      # isQuestion heuristic (EN/PT/ES) for Questions mode
 │   │   ├── screenshot.ts     # Native (Retina) capture size, downscale for full screenshots
@@ -78,6 +82,7 @@ Ghost-AI-Local/
 │   │   └── whisper.ts        # Whisper models/languages + pipeline options (also imported by electron/main.ts)
 │   └── styles/
 │       └── globals.css       # TailwindCSS + custom glass/animation styles
+├── scripts/build-llama-server.mjs # Builds llama-server (pinned tag) into vendor/llama-server (git-ignored)
 ├── vite.config.mts           # Vite config with electron plugin, externals
 ├── tsconfig.json             # Renderer TypeScript config
 ├── tsconfig.node.json        # Electron/Node TypeScript config
@@ -94,6 +99,7 @@ npm run dev        # Start dev server (Vite + Electron)
 npm run build      # TypeScript check + Vite build (renderer + main + preload)
 npm run dist:mac   # Build + package macOS DMG/ZIP
 npm run dist:win   # Build + package Windows NSIS
+npm run llama-server # Build llama.cpp's llama-server into vendor/llama-server (needs git, cmake, a C++ compiler; dist:* run it)
 ```
 
 **Build verification**: Always run `npm run build` after changes. It runs `tsc && vite build && tsc -p tsconfig.node.json` and catches both TypeScript and bundler errors.
@@ -138,6 +144,10 @@ npm run dist:win   # Build + package Windows NSIS
 | `sessions-status` | renderer->main | invoke | `{ encrypted }`: whether `safeStorage` encryption is available (without it nothing is saved) |
 | `sessions-search` | renderer->main | invoke | Session summaries, newest first; a query keeps those containing all its words (with a snippet) |
 | `sessions-get` / `sessions-delete` / `sessions-delete-all` | renderer->main | invoke | Open one session / delete one / delete all |
+| `llamacpp-list` | renderer->main | invoke | Downloaded built-in models, downloads in progress, `engineAvailable` (llama-server found) |
+| `llamacpp-download` | renderer->main | invoke | Download a catalog model from huggingface.co (resumes a partial file); resolves when it ends (`canceled` when stopped) |
+| `llamacpp-cancel` / `llamacpp-delete` | renderer->main | invoke | Stop a download (partial file kept) / delete a model file |
+| `llamacpp-progress` | main->renderer | send | Built-in model download progress `{ id, downloaded, total }` |
 | `docs-list` | renderer->main | invoke | The user's documents (metadata) |
 | `docs-add` | renderer->main | invoke | File picker (.pdf/.txt/.md) → extract, chunk, embed when an embedding model is installed; returns `{ added, errors }` |
 | `docs-remove` / `docs-set-enabled` | renderer->main | invoke | Remove a document / turn it on or off for retrieval |
@@ -260,6 +270,13 @@ Every streaming request gets a `requestId` (`useGhostAI.startRequest`). The main
 
 ### Markdown replies
 Assistant replies render through `Markdown.tsx` (`react-markdown` + `remark-gfm` + `rehype-highlight`; styles in `globals.css` under `.response-content`). For the zero-network rule nothing in a reply may load or navigate: raw HTML stays disabled (react-markdown default — do not add `rehype-raw`), links render as text with the URL as a tooltip, and images become `[image: alt]`. Code blocks get a copy button. User messages stay plain text.
+
+### Built-in engine (llama.cpp, no Ollama needed)
+Ghost AI can answer without Ollama: Settings > "Built-in engine (llama.cpp)" (and the onboarding model step) download Gemma 4 GGUFs (`LLAMACPP_CATALOG` in `src/lib/llamacpp.ts`: E2B / E4B / 12B, Q4_K_M, exact byte sizes) from huggingface.co into `userData/llm-models` (`electron/llamacpp.ts`, `LlamaCppEngine`: resumable via HTTP Range into a `.download` file, size verified before the rename, one download per model). Downloaded models join the model list under the `llama.cpp/` prefix (`llama.cpp/gemma-4-E4B-it.Q4_K_M`, shown as "Gemma 4 E4B (built-in)" by `modelDisplayName`), so the existing `ollama-chat` / `ollama-chat-stream` / `ollama-abort` channels route them by name — same chunk/abort/`done_reason` contract, `think: false` honoured, `num_ctx` = the server's `--ctx-size`. `ollama-status` reports `connected` when Ollama *or* a built-in model is available, plus `ollamaConnected` for the Ollama dot; with a built-in model the onboarding Ollama step is optional.
+
+**Why a child process:** inference runs in llama.cpp's own `llama-server`, spawned per loaded model on `127.0.0.1` with a random port and a random API key (passed in `LLAMA_API_KEY`, not argv), `--jinja --reasoning-format auto --parallel 1 --no-webui`. Running llama.cpp *inside* Electron (node-llama-cpp was tried) crashes the whole app: Electron routes `malloc` through Chromium's PartitionAlloc, which aborts (SIGILL) on llama.cpp's multi-GB weight buffers — reproduced in the main process, `utilityProcess` and `ELECTRON_RUN_AS_NODE`, on Electron 36–42. A server crash now only fails the reply; the engine reloads a dead server (`alive()`) on the next request. Requests are serialized (one slot); a model is reloaded when the file or the window changes and unloaded after 10 minutes idle (`IDLE_UNLOAD_MS`). Reasoning: `chat_template_kwargs.enable_thinking` (Gemma 4's template), streamed `reasoning_content` → `thinking`. Sampling: temperature 1, top_k 64, top_p 0.95. Text only — a request with images fails with `LLAMACPP_IMAGE_ERROR` (screenshots need an Ollama vision model). Document embeddings still use Ollama (keyword search without it).
+
+**Where the binary comes from:** `npm run llama-server` (`scripts/build-llama-server.mjs`) clones the pinned llama.cpp tag and builds a self-contained `llama-server` into `vendor/llama-server/` (with llama.cpp's MIT `LICENSE`): `LLAMA_OPENSSL=OFF` and no prebuilt UI, so the server cannot download anything; Metal with embedded shaders on macOS, portable AVX2 on x64 (`--native` for a local CPU-tuned build). `dist:*` runs it and electron-builder copies the folder to `Resources/llama-server` (`extraResources`). The main process looks for it there (packaged), in `vendor/llama-server` (dev), then Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`); without one, `engineAvailable` is false and the panel says how to get it.
 
 ### Documents (local retrieval)
 The user adds files in the Documents panel (title-bar paperclip). `electron/documents.ts` (`DocumentStore`) reads them in the main process — PDF text via `unpdf` (pdf.js without workers or network; externalized in `vite.config.mts`), .txt/.md as UTF-8; ≤15 MB, scanned PDFs without text are rejected — splits them with `chunkText` (`src/lib/rag.ts`: ~600-char excerpts; Markdown headings are hard boundaries and each excerpt is prefixed with its section title, so an excerpt — and its embedding — stays on one topic; mixed-topic excerpts made semantic scores indistinguishable in testing) and saves `userData/documents/index.json` (written atomically). When the `settings.embeddingModel` (default `nomic-embed-text`) is installed in the local Ollama, chunks are embedded through `/api/embed` (same local-URL/no-cloud checks as chat), with the model's task prefixes (`embeddingPrefix`: `search_document:` / `search_query:` for nomic-embed-text, the query instruction for mxbai-embed-large); otherwise documents are keyword-only and the panel shows the `ollama pull` command, plus "Index existing documents" once a model appears. Embedding-only models are listed separately by `ollama-status`, so they never show up as chat models.
@@ -427,7 +444,7 @@ Defaults (all configurable in Settings > Shortcuts; see "Configurable global sho
 
 ## Testing
 
-The project has a Vitest test suite (`npm test`). Currently **543 tests** across 43 test files under `src/__tests__/`.
+The project has a Vitest test suite (`npm test`). Currently **587 tests** across 46 test files under `src/__tests__/`.
 
 ### Running tests
 
@@ -450,7 +467,7 @@ npm run test:watch   # Watch mode
 ## Security Constraints
 
 - No secrets, API keys, tokens, or private data in the codebase
-- No external network calls except to `localhost` (Ollama) and `huggingface.co` (model download, first use of each model only)
+- No external network calls except to `localhost` (Ollama, the built-in `llama-server` on 127.0.0.1) and `huggingface.co` (model downloads: Whisper / speaker model on first use, built-in Gemma 4 models when the user clicks Download)
 - The renderer runs under a CSP with `connect-src 'none'` in production (see "Content-Security-Policy")
 - The overlay is hidden from screen sharing by default (`setContentProtection`)
 - Settings (incl. prompts) are stored only locally in `userData/settings.json`; `whisper-load` only accepts model ids from `WHISPER_MODELS`

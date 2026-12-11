@@ -23,6 +23,21 @@ describe('setup steps', () => {
     expect(steps.find(s => s.id === 'model')?.done).toBe(false)
   })
 
+  it('should not need Ollama once a built-in model is downloaded', () => {
+    const steps = setupSteps({ ...ready, ollamaConnected: false, modelCount: 1, builtInModelCount: 1 })
+    expect(steps.find(s => s.id === 'ollama')).toMatchObject({ done: false, optional: true })
+    expect(steps.find(s => s.id === 'model')?.done).toBe(true)
+    expect(missingRequired(steps)).toEqual([])
+  })
+
+  it('should not count built-in models as Ollama models', () => {
+    // Ollama is up but only the built-in model is listed: still a model to use
+    const steps = setupSteps({ ...ready, modelCount: 1, builtInModelCount: 1 })
+    expect(steps.find(s => s.id === 'model')?.done).toBe(true)
+    // Without built-in models Ollama stays required
+    expect(setupSteps({ ...ready, ollamaConnected: false }).find(s => s.id === 'ollama')?.optional).toBe(false)
+  })
+
   it('should map unknown permission values', () => {
     expect(toPermissionStatus('granted')).toBe('granted')
     expect(toPermissionStatus('something')).toBe('unknown')

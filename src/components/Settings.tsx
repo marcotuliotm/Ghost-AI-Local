@@ -25,6 +25,8 @@ import {
   type ShortcutAction,
 } from '../lib/shortcuts'
 import { ShortcutRecorder } from './ShortcutRecorder'
+import { BuiltInModels } from './BuiltInModels'
+import { modelDisplayName } from '../lib/llamacpp'
 
 const CONTEXT_LENGTH_OPTIONS = [4096, 8192, 16384, 32768]
 
@@ -36,6 +38,8 @@ interface SettingsPanelProps {
   settings: Settings
   models: OllamaModel[]
   isConnected: boolean
+  // Ollama itself answered (isConnected is also true with a built-in model)
+  ollamaConnected?: boolean
   onUpdateSettings: (settings: Partial<Settings>) => void
   onBack: () => void
   onRefreshModels: () => Promise<OllamaModel[]>
@@ -48,6 +52,7 @@ export function SettingsPanel({
   settings,
   models,
   isConnected,
+  ollamaConnected = isConnected,
   onUpdateSettings,
   onBack,
   onRefreshModels,
@@ -142,9 +147,9 @@ export function SettingsPanel({
         {/* Connection Status */}
         <Section title="Ollama Connection">
           <div className="flex items-center gap-2 mb-2">
-            <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-ghost-success' : 'bg-ghost-error'}`} />
+            <div className={`w-2 h-2 rounded-full ${ollamaConnected ? 'bg-ghost-success' : 'bg-ghost-error'}`} />
             <span className="text-body text-ghost-text-muted">
-              {isConnected ? 'Connected' : 'Disconnected'}
+              {ollamaConnected ? 'Connected' : 'Disconnected'}
             </span>
             <button
               onClick={handleCheckConnection}
@@ -187,12 +192,12 @@ export function SettingsPanel({
               )}
               {models.map(model => (
                 <option key={model.name} value={model.name}>
-                  {model.name} ({formatBytes(model.size)})
+                  {modelDisplayName(model.name)} ({formatBytes(model.size)})
                 </option>
               ))}
             </select>
             <p className="text-subhead text-ghost-text-muted opacity-60">
-              Install models with: <code className="bg-ghost-fill-strong px-1 rounded">ollama pull llama3.2</code>
+              Install models with: <code className="bg-ghost-fill-strong px-1 rounded">ollama pull llama3.2</code>, or download a built-in model below.
             </p>
             <label htmlFor="context-length" className="text-callout font-medium text-ghost-text-muted block pt-1">
               Context window
@@ -228,6 +233,15 @@ export function SettingsPanel({
                 : 'Thinking models (e.g. qwen3) reason before answering: better answers, but much slower. The reasoning is shown above the reply. Turn off for fast suggestions.'}
             </p>
           </div>
+        </Section>
+
+        {/* Built-in engine (llama.cpp) */}
+        <Section title="Built-in engine (llama.cpp)">
+          <BuiltInModels
+            selectedModel={localSettings.selectedModel}
+            onUse={selectedModel => setLocalSettings(prev => ({ ...prev, selectedModel }))}
+            onChange={onRefreshModels}
+          />
         </Section>
 
         {/* Presets */}

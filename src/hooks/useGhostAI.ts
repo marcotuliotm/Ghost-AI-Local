@@ -3,6 +3,7 @@ import type { ChatMessage, OllamaMessage, OllamaModel, Settings, StreamResult } 
 import { estimateMessageTokens, fitHistoryToBudget, promptBudget, transcriptSystemMessage, transcriptTail, type ContextUsage } from '../lib/context'
 import { DEFAULT_EMBEDDING_MODEL, DOCUMENTS_SHARE, documentsSystemMessage, fitChunks, uniqueSources } from '../lib/rag'
 import { isReasoningActive } from '../lib/ollama'
+import { isLlamaCppModel } from '../lib/llamacpp'
 import { DEFAULT_PRESET_ID, defaultPresets, getActivePreset } from '../lib/presets'
 import { mergeSettings } from '../lib/settings'
 import { DEFAULT_TRANSCRIPTION_LANGUAGE, DEFAULT_WHISPER_MODEL } from '../lib/whisper'
@@ -72,7 +73,10 @@ const CONNECTION_ERROR = /failed to fetch|fetch failed|econnrefused|connection r
 export function useGhostAI() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [isStreaming, setIsStreaming] = useState(false)
+  // A chat model can be used: Ollama is up, or a built-in model is downloaded
   const [isConnected, setIsConnected] = useState(false)
+  // Ollama itself answered (Settings / onboarding status)
+  const [ollamaConnected, setOllamaConnected] = useState(false)
   // Why Ollama can't be used (e.g. a non-local URL); null when fine
   const [connectionError, setConnectionError] = useState<string | null>(null)
   const [models, setModels] = useState<OllamaModel[]>([])
@@ -134,6 +138,7 @@ export function useGhostAI() {
   const refreshStatus = useCallback(async () => {
     const result = await window.ghostAPI.ollamaStatus(settings.ollamaBaseUrl)
     setIsConnected(result.connected)
+    setOllamaConnected(result.ollamaConnected ?? result.connected)
     setConnectionError(result.error ?? null)
     if (result.connected) {
       setModels(result.models)
@@ -311,7 +316,8 @@ export function useGhostAI() {
       // Only blame connectivity for actual connection failures. A 4xx from
       // Ollama means it IS reachable but rejected the request (bad model,
       // context too large, etc.) — show that reason instead of "is it running?".
-      const message = CONNECTION_ERROR.test(err)
+      // The built-in engine runs inside the app: Ollama isn't involved
+      const message = CONNECTION_ERROR.test(err) && !isLlamaCppModel(current.selectedModel)
         ? `Error: ${err}\n\nIs Ollama running at ${current.ollamaBaseUrl}? Start it with \`ollama serve\`.`
         : `Error: ${err}`
       updateMessage(active.assistantId, {
@@ -385,6 +391,7 @@ export function useGhostAI() {
     queuedCount: queue.length,
     contextUsage,
     isConnected,
+    ollamaConnected,
     connectionError,
     models,
     embeddingModels,
