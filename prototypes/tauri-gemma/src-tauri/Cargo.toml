@@ -1,0 +1,48 @@
+[package]
+name = "ghost-gemma"
+version = "0.1.0"
+description = "Prototype: Ghost AI's chat in Tauri, with Gemma 4 running in-process (llama.cpp linked into the app)"
+edition = "2021"
+publish = false
+
+[lib]
+name = "ghost_gemma"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ghost-gemma"
+path = "src/main.rs"
+
+# Headless benchmark of the same engine (no window)
+[[bin]]
+name = "bench"
+path = "src/bin/bench.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# llama.cpp compiled from source into the binary (no llama-server, no Ollama)
+llama-cpp-2 = "=0.1.161"
+# Model downloads from huggingface.co (system certificates, honours HTTPS_PROXY)
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
+dirs = "6"
+memory-stats = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Apple Silicon GPU
+llama-cpp-2 = { version = "=0.1.161", features = ["metal"] }
+
+# llama.cpp must be optimized even in `cargo run`/`tauri dev` (a Debug build of
+# it is ~20x slower). The cmake crate builds Release for opt-level 3 without debug.
+[profile.dev.package.llama-cpp-sys-2]
+opt-level = 3
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

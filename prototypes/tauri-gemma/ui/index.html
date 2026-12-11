@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ghost Gemma</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="toolbar">
+    <div class="title">
+      <strong>Ghost Gemma</strong>
+      <span id="subtitle" class="muted">Tauri prototype · Gemma 4 in-process</span>
+    </div>
+    <select id="model" title="Model"></select>
+    <label class="toggle" title="Gemma 4 reasons before answering (slower)">
+      <input type="checkbox" id="think"> Reasoning
+    </label>
+    <button id="models-btn" class="pill" title="Download models">Models</button>
+  </header>
+
+  <section id="models-panel" hidden>
+    <div id="catalog"></div>
+    <p class="muted small">Downloaded from huggingface.co, once. Models already downloaded by Ghost AI's built-in engine are reused.</p>
+  </section>
+
+  <main id="chat">
+    <div id="empty" class="muted center">Download a Gemma 4 model (Models), then ask something.<br>Everything runs on this computer.</div>
+  </main>
+
+  <footer>
+    <div id="stats" class="muted small"></div>
+    <form id="form">
+      <textarea id="input" rows="1" placeholder="Ask something… (Enter to send, Esc to stop)"></textarea>
+      <button id="send" class="send" type="submit" title="Send">↑</button>
+    </form>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>
