@@ -29,6 +29,27 @@ Out of scope for this prototype: audio capture, Whisper, the overlay window
 tricks (screen-share protection, click-through), presets, documents and
 history.
 
+## Results so far (Linux, 4-core CPU, no GPU, Gemma 4 E2B Q4_K_M)
+
+Measured in a cloud VM, so on the CPU only. On an Apple Silicon Mac with
+Metal, expect much faster generation. Nothing has been run on macOS yet.
+
+| | |
+|---|---|
+| App binary (release, stripped) | 15 MB (Electron app: ~250 MB of Electron alone) |
+| App memory, idle / with E2B loaded | 150 MB / 4.5 GB (3.2 GB of it is the memory-mapped model file) |
+| Model load (file in disk cache / cold disk) | 1.8 s / ~90 s |
+| First text, first question (incl. load) | 2.4 s |
+| First text, follow-up (KV cache reused) | 0.3 s |
+| Prompt / generation speed | ~55 / ~11.5 tokens/s |
+| Reasoning on ("Is 91 prime?") | reasoning shown apart, ~300 tokens, then "No" |
+| Stop | works mid-reply |
+
+In the window (WebKitGTK under Xvfb), the model ran in the same process as the
+WebView without the allocator crash that breaks Electron. Questions,
+reasoning, the Models panel and a real download from huggingface.co (with
+progress, then cancel, keeping the partial file) all worked.
+
 ## Run it (macOS)
 
 Requirements: Rust (`curl https://sh.rustup.rs -sSf | sh`), Xcode Command Line
