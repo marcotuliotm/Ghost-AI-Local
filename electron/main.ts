@@ -42,6 +42,8 @@ import { compactBounds } from '../src/lib/compact'
 import { defaultWindowBounds, TRAFFIC_LIGHT_POSITION, WINDOW_MIN_SIZE } from '../src/lib/window'
 import { DocumentStore, type Embedder } from './documents'
 import { SessionStore, type Cipher } from './sessions'
+import { createLlamaServerLoader, LLAMA_SERVER_BINARY, LlamaCppEngine, resolveLlamaServer, type ModelLoader } from './llamacpp'
+import { findCatalogModel, isLlamaCppModel, LLAMA_SERVER_MISSING, toModelListEntry } from '../src/lib/llamacpp'
 import { embeddingPrefix, findModel } from '../src/lib/rag'
 
 // Fix macOS system-audio loopback on Electron 39+ (Chromium 142+).
@@ -491,6 +493,51 @@ function sessions(): SessionStore {
   return sessionStore
 }
 
+// Built-in llama.cpp engine (models in userData/llm-models), answered by a
+// llama-server child process. Downloads go through Chromium's net.fetch, like
+// the Whisper download (undici trips on Hugging Face's redirects); requests
+// to the local server use Node's fetch, captured here before the Whisper
+// loader swaps globalThis.fetch.
+const nodeFetch = globalThis.fetch
+
+// The bundled llama-server (packaged app), the one built by
+// `npm run llama-server` (development), else a Homebrew install
+function llamaServerPath(): string | null {
+  const candidates = [
+    ...(app.isPackaged ? [path.join(process.resourcesPath, 'llama-server', LLAMA_SERVER_BINARY)] : []),
+    path.join(app.getAppPath(), 'vendor', 'llama-server', LLAMA_SERVER_BINARY),
+    ...(process.platform === 'win32' ? [] : ['/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server']),
+  ]
+  return resolveLlamaServer(candidates)
+}
+
+const llamaServerLoader: ModelLoader = (filePath, contextSize) => {
+  const binaryPath = llamaServerPath()
+  if (!binaryPath) return Promise.reject(new Error(LLAMA_SERVER_MISSING))
+  return createLlamaServerLoader({ binaryPath, fetchImpl: nodeFetch })(filePath, contextSize)
+}
+
+let llamaEngine: LlamaCppEngine | null = null
+function llamacpp(): LlamaCppEngine {
+  if (!llamaEngine) {
+    llamaEngine = new LlamaCppEngine(
+      path.join(app.getPath('userData'), 'llm-models'),
+      llamaServerLoader,
+      ((input: any, init?: any) => (net.fetch as any)(input, init)) as typeof globalThis.fetch,
+    )
+  }
+  return llamaEngine
+}
+
+// Downloaded built-in models, as model-list entries
+function builtInModels() {
+  try {
+    return llamacpp().list().map(toModelListEntry)
+  } catch {
+    return []
+  }
+}
+
 let documentStore: DocumentStore | null = null
 function documents(): DocumentStore {
   if (!documentStore) documentStore = new DocumentStore(path.join(app.getPath('userData'), 'documents'))
@@ -644,6 +691,68 @@ async function createWhisperPipeline(model: string): Promise<WhisperLoadResult> 
   }
 }
 
+// Connection + local models in one /api/tags call (polled every 10s).
+// Cloud models are left out: they would send the conversation to ollama.com.
+async function ollamaStatus(baseUrl: string): Promise<{ connected: boolean; models: any[]; embeddingModels?: string[]; error?: string }> {
+  if (!isLocalOllamaUrl(baseUrl)) {
+    return { connected: false, models: [], error: REMOTE_OLLAMA_ERROR }
+  }
+  try {
+    const response = await ollamaFetch(`${normalizeOllamaUrl(baseUrl)}/api/tags`, {
+      signal: AbortSignal.timeout(3000),
+    })
+    if (!response.ok) return { connected: false, models: [] }
+    const data = await response.json()
+    const all: any[] = Array.isArray(data.models) ? data.models : []
+    cloudModelNames = new Set(all.filter(m => isCloudModel(m)).map(m => m.name))
+    const local = all.filter(m => !isCloudModel(m))
+    embeddingModelNames = local.filter(m => isEmbeddingModel(m)).map(m => m.name)
+    return {
+      connected: true,
+      models: local.filter(m => !isEmbeddingModel(m)),
+      embeddingModels: embeddingModelNames,
+    }
+  } catch {
+    return { connected: false, models: [] }
+  }
+}
+
+// Streaming reply from the built-in engine, with the same contract as the
+// Ollama stream: chunks tagged with requestId, Stop through activeStreams.
+async function llamaCppStream(payload: {
+  requestId: string
+  model: string
+  messages: Array<{ role: string; content: string; images?: string[] }>
+  options?: { num_ctx?: number }
+  think?: boolean
+}) {
+  const { requestId } = payload
+  const controller = new AbortController()
+  activeStreams.set(requestId, controller)
+  let content = ''
+  let thinking = ''
+  try {
+    const res = await llamacpp().chat({
+      model: payload.model,
+      messages: payload.messages,
+      numCtx: payload.options?.num_ctx,
+      think: payload.think,
+      signal: controller.signal,
+      onChunk: chunk => {
+        content += chunk.content
+        thinking += chunk.thinking
+        mainWindow?.webContents.send('ollama-stream-chunk', { requestId, ...chunk })
+      },
+    })
+    return { success: true, content: res.content, thinking: res.thinking, doneReason: res.doneReason, ...(res.aborted ? { aborted: true } : {}) }
+  } catch (error: any) {
+    if (controller.signal.aborted) return { success: true, aborted: true, content, thinking }
+    return { success: false, error: error.message, content, thinking }
+  } finally {
+    activeStreams.delete(requestId)
+  }
+}
+
 // IPC Handlers
 function setupIPC() {
   // Ollama chat (non-streaming): background summaries, file names
@@ -654,6 +763,20 @@ function setupIPC() {
     options?: { num_ctx?: number }
     think?: boolean
   }) => {
+    // Built-in engine (llama.cpp): the model name says where the request goes
+    if (isLlamaCppModel(payload.model)) {
+      try {
+        const res = await llamacpp().chat({
+          model: payload.model,
+          messages: payload.messages,
+          numCtx: payload.options?.num_ctx,
+          think: payload.think,
+        })
+        return { success: true, message: { role: 'assistant', content: res.content } }
+      } catch (error: any) {
+        return { success: false, error: error.message }
+      }
+    }
     const blocked = blockedOllamaRequest(payload.baseUrl, payload.model)
     if (blocked) return { success: false, error: blocked }
     try {
@@ -694,6 +817,7 @@ function setupIPC() {
     options?: { num_ctx?: number }
     think?: boolean
   }) => {
+    if (isLlamaCppModel(payload.model)) return llamaCppStream(payload)
     const blocked = blockedOllamaRequest(payload.baseUrl, payload.model)
     if (blocked) return { success: false, error: blocked }
 
@@ -776,29 +900,45 @@ function setupIPC() {
     return { aborted: Boolean(controller) }
   })
 
-  // Connection + local models in one /api/tags call (polled every 10s).
-  // Cloud models are left out: they would send the conversation to ollama.com.
+  // Ollama's status (see ollamaStatus). Built-in (llama.cpp) models are listed after Ollama's; with at least one
+  // downloaded the app is usable ("connected") even without Ollama running.
   ipcMain.handle('ollama-status', async (_event, baseUrl: string) => {
-    if (!isLocalOllamaUrl(baseUrl)) {
-      return { connected: false, models: [], error: REMOTE_OLLAMA_ERROR }
+    const status = await ollamaStatus(baseUrl)
+    const builtIn = builtInModels()
+    return {
+      ...status,
+      connected: status.connected || builtIn.length > 0,
+      models: [...status.models, ...builtIn],
+      ollamaConnected: status.connected,
     }
+  })
+
+  // --- Built-in engine (llama.cpp) ---
+  ipcMain.handle('llamacpp-list', () => ({
+    installed: llamacpp().list(),
+    downloads: llamacpp().downloadsInProgress(),
+    engineAvailable: llamaServerPath() !== null,
+  }))
+
+  // Resolves when the download ends; progress arrives as `llamacpp-progress`
+  ipcMain.handle('llamacpp-download', async (_event, id: string) => {
+    if (!findCatalogModel(id)) return { success: false, error: 'Unknown model' }
     try {
-      const response = await ollamaFetch(`${normalizeOllamaUrl(baseUrl)}/api/tags`, {
-        signal: AbortSignal.timeout(3000),
-      })
-      if (!response.ok) return { connected: false, models: [] }
-      const data = await response.json()
-      const all: any[] = Array.isArray(data.models) ? data.models : []
-      cloudModelNames = new Set(all.filter(m => isCloudModel(m)).map(m => m.name))
-      const local = all.filter(m => !isCloudModel(m))
-      embeddingModelNames = local.filter(m => isEmbeddingModel(m)).map(m => m.name)
-      return {
-        connected: true,
-        models: local.filter(m => !isEmbeddingModel(m)),
-        embeddingModels: embeddingModelNames,
-      }
-    } catch {
-      return { connected: false, models: [] }
+      const fileName = await llamacpp().download(id, p => mainWindow?.webContents.send('llamacpp-progress', p))
+      return { success: true, fileName }
+    } catch (error: any) {
+      return { success: false, error: error.message, canceled: error.message === 'Download canceled' }
+    }
+  })
+
+  ipcMain.handle('llamacpp-cancel', (_event, id: string) => ({ canceled: llamacpp().cancelDownload(id) }))
+
+  ipcMain.handle('llamacpp-delete', async (_event, fileName: string) => {
+    try {
+      await llamacpp().remove(fileName)
+      return { success: true }
+    } catch (error: any) {
+      return { success: false, error: error.message }
     }
   })
 
@@ -1250,6 +1390,8 @@ app.on('window-all-closed', () => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
+  // Free the loaded model and stop downloads (partial files resume next time)
+  llamaEngine?.dispose().catch(() => {})
 })
 
 // Prevent multiple instances (production only - triggers SetApplicationIsDaemon in dev)

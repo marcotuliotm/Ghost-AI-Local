@@ -48,3 +48,6 @@ Thumbs.db
 
 # Electron
 out/
+
+# llama-server built by `npm run llama-server`
+vendor/

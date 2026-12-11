@@ -102,7 +102,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
                 </svg>
               }
               label="Change model"
-              description="Opens a quick menu to switch the active Ollama model on the fly"
+              description="Opens a quick menu to switch the active model on the fly: Ollama models and the built-in Gemma 4 models (download them in Settings > Built-in engine; they run without Ollama)"
             />
             <ButtonRow
               icon={

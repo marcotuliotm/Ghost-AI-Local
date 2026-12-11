@@ -87,6 +87,7 @@ export default function App() {
       {view === 'onboarding' && (
         <Onboarding
           isConnected={ghostAI.isConnected}
+          ollamaConnected={ghostAI.ollamaConnected}
           connectionError={ghostAI.connectionError}
           models={ghostAI.models}
           settings={settings}
@@ -116,6 +117,7 @@ export default function App() {
           settings={settings}
           models={ghostAI.models}
           isConnected={ghostAI.isConnected}
+          ollamaConnected={ghostAI.ollamaConnected}
           onUpdateSettings={updateSettings}
           onBack={() => setView('overlay')}
           onRefreshModels={ghostAI.fetchModels}

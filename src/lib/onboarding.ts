@@ -4,7 +4,10 @@ export type PermissionStatus = 'granted' | 'denied' | 'restricted' | 'not-determ
 
 export interface SetupState {
   ollamaConnected: boolean
+  // Chat models in the list (Ollama's and the downloaded built-in ones)
   modelCount: number
+  // Downloaded built-in (llama.cpp) models: with one, Ollama is optional
+  builtInModelCount?: number
   micStatus: PermissionStatus
   screenStatus: PermissionStatus
   whisperStatus: 'idle' | 'loading' | 'ready' | 'error'
@@ -26,9 +29,16 @@ export interface SetupStep {
 export const SUGGESTED_OLLAMA_MODEL = 'gemma3:4b'
 
 export function setupSteps(state: SetupState): SetupStep[] {
+  const builtIn = state.builtInModelCount ?? 0
+  const ollamaModels = state.modelCount - builtIn
   return [
-    { id: 'ollama', title: 'Ollama is running', done: state.ollamaConnected, optional: false },
-    { id: 'model', title: 'A local model is installed', done: state.ollamaConnected && state.modelCount > 0, optional: false },
+    { id: 'ollama', title: 'Ollama is running', done: state.ollamaConnected, optional: builtIn > 0 },
+    {
+      id: 'model',
+      title: 'A local model is installed',
+      done: builtIn > 0 || (state.ollamaConnected && ollamaModels > 0),
+      optional: false,
+    },
     { id: 'microphone', title: 'Microphone access', done: state.micStatus === 'granted', optional: true },
     { id: 'screen', title: 'Screen Recording access (system audio, screenshots)', done: state.screenStatus === 'granted', optional: true },
     { id: 'whisper', title: 'Speech-to-text model downloaded', done: state.whisperStatus === 'ready', optional: false },

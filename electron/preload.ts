@@ -35,6 +35,17 @@ const api = {
 
   ollamaStatus: (baseUrl: string) => ipcRenderer.invoke('ollama-status', baseUrl),
 
+  // Built-in engine (llama.cpp)
+  llamaCppList: () => ipcRenderer.invoke('llamacpp-list'),
+  llamaCppDownload: (id: string) => ipcRenderer.invoke('llamacpp-download', id),
+  llamaCppCancel: (id: string) => ipcRenderer.invoke('llamacpp-cancel', id),
+  llamaCppDelete: (fileName: string) => ipcRenderer.invoke('llamacpp-delete', fileName),
+  onLlamaCppProgress: (callback: (progress: { id: string; downloaded: number; total: number }) => void) => {
+    const handler = (_event: any, data: any) => callback(data)
+    ipcRenderer.on('llamacpp-progress', handler)
+    return () => ipcRenderer.removeListener('llamacpp-progress', handler)
+  },
+
   // Screenshot
   captureScreenshot: () => ipcRenderer.invoke('capture-screenshot'),
   captureScreenshotCrop: () => ipcRenderer.invoke('capture-screenshot-crop'),
