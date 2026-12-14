@@ -60,6 +60,11 @@ export interface GhostAPI {
   sessionsGet: (id: string) => Promise<{ session: Session | null }>
   sessionsDelete: (id: string) => Promise<{ success: boolean }>
   sessionsDeleteAll: () => Promise<{ success: boolean }>
+  // Tauri only: sessions saved by the Electron app (encrypted with its key)
+  sessionsLegacy?: {
+    count: () => Promise<number>
+    import: () => Promise<{ imported: number; failed: number; error?: string }>
+  }
 
   // Documents: the user's files for local retrieval (stored in userData/documents)
   docsList: () => Promise<{ docs: DocumentInfo[] }>

@@ -25,6 +25,7 @@ use ghost_ai::vault::{self, Vault};
 use ghost_ai::whisper;
 use ghost_ai::docs;
 use ghost_ai::speaker;
+use ghost_ai::legacy;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -658,6 +659,52 @@ async fn audio_stop(app: AppHandle) {
     }
 }
 
+// --- Importing the Electron app's sessions ---
+
+fn imported_list(state: &AppState) -> PathBuf {
+    state.data_dir.join("electron-imported.json")
+}
+
+/// How many Electron sessions can be imported (no Keychain access yet)
+#[tauri::command]
+fn sessions_legacy_scan(state: State<'_, AppState>) -> Value {
+    let skip = legacy::load_imported(&imported_list(&state));
+    json!({ "count": legacy::find(&electron_data_dirs(), &skip).len() })
+}
+
+/// Decrypted session JSON of the Electron files not imported yet (macOS asks
+/// once for the "ghost-ai Safe Storage" Keychain item) and how many failed
+#[tauri::command]
+async fn sessions_legacy_read(app: AppHandle) -> Value {
+    let state = app.state::<AppState>();
+    let skip = legacy::load_imported(&imported_list(&state));
+    let files = legacy::find(&electron_data_dirs(), &skip);
+    tauri::async_runtime::spawn_blocking(move || {
+        let encrypted = files.iter().any(|(_, p)| std::fs::read_to_string(p).map(|t| t.contains("\"encrypted\"")).unwrap_or(false));
+        let passwords = if encrypted { legacy::keychain_passwords() } else { Vec::new() };
+        let mut sessions = Vec::new();
+        let mut failed = 0;
+        for (id, path) in &files {
+            match legacy::read(path, &passwords) {
+                Some(text) => sessions.push(json!({ "id": id, "data": text })),
+                None => failed += 1,
+            }
+        }
+        json!({ "sessions": sessions, "failed": failed })
+    })
+    .await
+    .unwrap_or_else(|e| json!({ "sessions": [], "failed": 0, "error": e.to_string() }))
+}
+
+/// Remember imported ids, so they aren't offered again (even once deleted here)
+#[tauri::command]
+fn sessions_legacy_done(state: State<'_, AppState>, ids: Vec<String>) -> Result<(), String> {
+    let file = imported_list(&state);
+    let mut done = legacy::load_imported(&file);
+    done.extend(ids.into_iter().filter(|id| vault::is_valid_id(id)));
+    legacy::save_imported(&file, &done)
+}
+
 // --- session history (encrypted files; the logic is in src/platform/tauriSessions.ts) ---
 
 #[tauri::command]
@@ -857,6 +904,9 @@ fn main() {
             audio_stop,
             save_text_file,
             sessions_status,
+            sessions_legacy_scan,
+            sessions_legacy_read,
+            sessions_legacy_done,
             sessions_load,
             sessions_write,
             sessions_remove,

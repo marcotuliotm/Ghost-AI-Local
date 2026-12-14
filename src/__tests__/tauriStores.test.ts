@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const files = new Map<string, string>()
 let index: string | null = null
 let picked: { canceled: boolean; files: unknown[] } = { canceled: true, files: [] }
+let legacy: { sessions: { id: string; data: string }[]; failed: number } = { sessions: [], failed: 0 }
+let legacyDone: string[] = []
 const invoke = vi.fn(async (cmd: string, args: any = {}) => {
   switch (cmd) {
     case 'sessions_status': return { encrypted: true }
@@ -14,6 +16,9 @@ const invoke = vi.fn(async (cmd: string, args: any = {}) => {
     case 'docs_index_load': return { index }
     case 'docs_index_save': index = args.data; return { success: true }
     case 'docs_pick': return picked
+    case 'sessions_legacy_scan': return { count: legacy.sessions.length + legacy.failed }
+    case 'sessions_legacy_read': return legacy
+    case 'sessions_legacy_done': legacyDone.push(...args.ids); return undefined
     default: throw new Error(`unexpected ${cmd}`)
   }
 })
@@ -31,6 +36,8 @@ beforeEach(() => {
   files.clear()
   index = null
   picked = { canceled: true, files: [] }
+  legacy = { sessions: [], failed: 0 }
+  legacyDone = []
   invoke.mockClear()
 })
 
@@ -57,6 +64,28 @@ describe('TauriSessionStore', () => {
     await store.deleteAll()
     expect(files.size).toBe(0)
     expect(await store.search('')).toEqual([])
+  })
+})
+
+describe('TauriSessionStore: importing the Electron app\'s sessions', () => {
+  it('saves them sanitized, keeps sessions already here and remembers the ids', async () => {
+    const kept = '1b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2b'
+    const store = new TauriSessionStore()
+    await store.save(session({ id: kept, title: 'Already here' }))
+    legacy = {
+      sessions: [
+        { id: ID, data: JSON.stringify({ ...session(), messages: [{ role: 'user', content: 'q', timestamp: 1, screenshot: 'data:x' }] }) },
+        { id: kept, data: JSON.stringify(session({ id: kept, title: 'Old copy' })) },
+        { id: '2b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2b', data: 'not json' },
+      ],
+      failed: 1,
+    }
+    expect(await store.legacyCount()).toBe(4)
+    expect(await store.importLegacy()).toEqual({ imported: 1, failed: 2 })
+    expect(files.get(ID)).not.toContain('data:x')
+    expect((await store.get(kept))?.title).toBe('Already here')
+    expect((await store.search('')).map(s => s.id).sort()).toEqual([ID, kept].sort())
+    expect(legacyDone.sort()).toEqual([ID, kept].sort())
   })
 })
 

@@ -320,6 +320,10 @@ export const tauriGhostAPI: GhostAPI = {
     await sessions.delete(id)
     return { success: true }
   },
+  sessionsLegacy: {
+    count: () => sessions.legacyCount(),
+    import: () => sessions.importLegacy(),
+  },
   sessionsDeleteAll: async () => {
     await sessions.deleteAll()
     return { success: true }

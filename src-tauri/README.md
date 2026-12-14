@@ -15,11 +15,11 @@ Electron app (`src/`), with a Rust backend in place of `electron/`:
 
 The Electron app keeps working on `main` until this one has everything.
 
-## Status (stage 4)
+## Status (stage 5)
 
 | Works | Not ported yet (shows "Not available in the Tauri version yet.") |
 |---|---|
-| Chat with the built-in Gemma 4 (streaming, reasoning, Stop, queue) | Reading the Electron app's saved sessions (its files are encrypted with Electron's key) |
+| Chat with the built-in Gemma 4 (streaming, reasoning, Stop, queue) | |
 | Chat with a local Ollama (status, models, streaming, cloud models refused) | |
 | Speakers mode: system-audio phrases labeled A/B/C by voice (same `wavlm-base-plus-sv` model as Electron, ~400 MB, run in Rust by tract; reuses the Electron app's download) | |
 | Built-in model catalog: download / resume / cancel / delete | |
@@ -28,6 +28,7 @@ The Electron app keeps working on `main` until this one has everything.
 | A dropped capture restarts on its own (ScreenCaptureKit stop error; a microphone that stops delivering audio for 5 s), up to 3 times a minute | |
 | Documents: .pdf / .txt / .md (PDF text read in Rust with `pdf-extract`), keyword + Ollama-embedding search, sent with each question | |
 | Session history: one AES-256-GCM file per session, key in the Keychain (item "Ghost AI Sessions"); search, open, export, delete | |
+| Importing the Electron app's sessions (History > Import): decrypts its safeStorage files with its Keychain password (macOS asks once), re-saves them in this app's format; imported ids aren't offered again | |
 | Echo filter (Both), Questions, Auto, renaming speakers, notes, presets | |
 | Settings (`settings.json`; reads the Electron app's on first run) | |
 | Save .txt / .md (native dialog), copy | |
@@ -89,6 +90,7 @@ with that entry into `dist-tauri/`.
 | `src/platform/tauriSessions.ts`, `tauriDocuments.ts` | Session history and documents with the same rules as `electron/sessions.ts` / `electron/documents.ts` (shared `src/lib/sessions.ts`, `src/lib/rag.ts`); files go through Rust |
 | `src-tauri/src/vault.rs` | Encrypted session files (AES-256-GCM, key created in the Keychain on first use; nothing is saved without it) |
 | `src-tauri/src/speaker.rs` | Speaker embeddings: wavlm-base-plus-sv ONNX run by tract (pure Rust) on a fixed 4 s window (short phrases repeated, long ones centered) |
+| `src-tauri/src/legacy.rs` | Electron sessions: finding them, Chromium OSCrypt v10 decryption (PBKDF2-SHA1 + AES-128-CBC), the Keychain password, the imported-ids list |
 | `src-tauri/src/docs.rs` | Reading picked documents (PDF text, UTF-8) and the index file |
 | `src-tauri/src/main.rs` | Commands: settings, `local_http` / `local_http_stream` (Ollama), built-in models + `builtin_chat`, `whisper_load`, `audio_start` / `audio_stop`, save dialog, clipboard, window actions |
 | `src-tauri/src/desktop.rs` | Window (visibility, opacity, compact mode, level), global shortcuts, tray, screenshots + the crop window, permissions |

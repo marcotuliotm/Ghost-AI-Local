@@ -68,6 +68,56 @@ export class TauriSessionStore {
     await invoke('sessions_remove', { id })
   }
 
+  // Sessions the Electron app saved that can be imported (no Keychain access yet)
+  async legacyCount(): Promise<number> {
+    try {
+      return (await invoke<{ count: number }>('sessions_legacy_scan')).count
+    } catch {
+      return 0
+    }
+  }
+
+  /**
+   * Import the Electron app's sessions: Rust decrypts them (macOS asks once
+   * for its Keychain item), and each goes through the same sanitizing as any
+   * save. Sessions already here are kept as they are. Imported ids are
+   * remembered, so deleting one here doesn't bring it back on the next import.
+   */
+  async importLegacy(): Promise<{ imported: number; failed: number; error?: string }> {
+    await this.load()
+    const res = await invoke<{ sessions: { id: string; data: string }[]; failed: number; error?: string }>('sessions_legacy_read')
+    let imported = 0
+    let failed = res.failed ?? 0
+    let error = res.error
+    const done: string[] = []
+    for (const { id, data } of res.sessions ?? []) {
+      let session: Session | null = null
+      try {
+        session = sanitizeSession(JSON.parse(data))
+      } catch {
+        // unreadable: counted as failed
+      }
+      if (!session || session.id !== id) {
+        failed++
+        continue
+      }
+      if (this.sessions.has(id)) {
+        done.push(id)
+        continue
+      }
+      const saved = await invoke<{ success: boolean; error?: string }>('sessions_write', { id, data: JSON.stringify(session) })
+      if (!saved.success) {
+        error = saved.error ?? 'Could not save the imported sessions'
+        break
+      }
+      this.sessions.set(id, session)
+      done.push(id)
+      imported++
+    }
+    if (done.length > 0) await invoke('sessions_legacy_done', { ids: done })
+    return { imported, failed, ...(error ? { error } : {}) }
+  }
+
   async deleteAll() {
     await this.load()
     for (const id of this.sessions.keys()) this.deleted.add(id)
