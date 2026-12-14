@@ -15,6 +15,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use crate::segmenter::SpeechSegmenter;
+use crate::speaker::SpeakerSlot;
 use crate::whisper::{is_hallucination, Transcriber};
 
 pub const SAMPLE_RATE: u32 = 16_000;
@@ -50,6 +51,10 @@ pub enum ListenEvent {
         queued: usize,
         /// when the phrase ended (ms since the epoch; echo matching in Both mode)
         ended_at: u64,
+        /// voice fingerprint of a system-audio phrase, once the speaker model
+        /// is loaded (Speakers mode clusters these into A/B/C)
+        #[serde(skip_serializing_if = "Option::is_none")]
+        embedding: Option<Vec<f32>>,
     },
     /// A segment was dropped (queue full) or filtered
     Skipped { channel: Channel, reason: String },
@@ -81,8 +86,9 @@ pub struct Pipeline {
 impl Pipeline {
     /// Loads the Whisper model on the worker thread (emits Loading, then
     /// Listening or Error) and starts accepting audio right away; segments
-    /// closed while loading wait in the queue.
-    pub fn start(model: PathBuf, language: String, max_segment_seconds: f32, sink: EventSink) -> Arc<Self> {
+    /// closed while loading wait in the queue. System-audio phrases also get
+    /// a speaker embedding while `speaker` holds a model.
+    pub fn start(model: PathBuf, language: String, max_segment_seconds: f32, speaker: SpeakerSlot, sink: EventSink) -> Arc<Self> {
         let queue = Arc::new(Queue { items: Mutex::new((VecDeque::new(), false)), ready: Condvar::new() });
         let pipeline = Arc::new(Self {
             channels: Mutex::new(Vec::new()),
@@ -93,7 +99,7 @@ impl Pipeline {
         });
         let worker = std::thread::Builder::new()
             .name("whisper".into())
-            .spawn(move || transcribe_loop(model, language, queue, sink))
+            .spawn(move || transcribe_loop(model, language, queue, speaker, sink))
             .expect("spawn whisper thread");
         *pipeline.worker.lock().unwrap() = Some(worker);
         pipeline
@@ -167,7 +173,7 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-fn transcribe_loop(model: PathBuf, language: String, queue: Arc<Queue>, sink: EventSink) {
+fn transcribe_loop(model: PathBuf, language: String, queue: Arc<Queue>, speaker: SpeakerSlot, sink: EventSink) {
     sink(ListenEvent::Loading);
     let started = Instant::now();
     let mut transcriber = match Transcriber::load(&model) {
@@ -210,16 +216,34 @@ fn transcribe_loop(model: PathBuf, language: String, queue: Arc<Queue>, sink: Ev
             Ok((text, _)) if is_hallucination(&text) => {
                 sink(ListenEvent::Skipped { channel, reason: format!("filtered: {text:?}") })
             }
-            Ok((text, lang)) => sink(ListenEvent::Segment {
-                channel,
-                text,
-                language: lang,
-                audio_ms: (audio.len() as u128 * 1000) / SAMPLE_RATE as u128,
-                transcribe_ms: t.elapsed().as_millis(),
-                queued,
-                ended_at,
-            }),
+            Ok((text, lang)) => {
+                let transcribe_ms = t.elapsed().as_millis();
+                let embedding = if channel == Channel::System { embed(&speaker, &audio, &sink) } else { None };
+                sink(ListenEvent::Segment {
+                    channel,
+                    text,
+                    language: lang,
+                    audio_ms: (audio.len() as u128 * 1000) / SAMPLE_RATE as u128,
+                    transcribe_ms,
+                    queued,
+                    ended_at,
+                    embedding,
+                })
+            }
             Err(message) => sink(ListenEvent::Error { message }),
+        }
+    }
+}
+
+/// Speaker embedding of a phrase; None without a loaded model, under 1 s, or
+/// on failure (the UI then labels it "Other", as in the Electron app)
+fn embed(speaker: &SpeakerSlot, audio: &[f32], sink: &EventSink) -> Option<Vec<f32>> {
+    let model = speaker.read().unwrap().clone()?;
+    match model.embed(audio) {
+        Ok(e) => e,
+        Err(message) => {
+            sink(ListenEvent::Skipped { channel: Channel::System, reason: format!("speaker embedding failed: {message}") });
+            None
         }
     }
 }

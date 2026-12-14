@@ -139,7 +139,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   }, [])
 
   // Transcribe one closed speech segment and attribute it to a speaker.
-  const processSegment = useCallback(async ({ channel, audio, sampleRate, endedAt, text: nativeText }: QueuedSegment) => {
+  const processSegment = useCallback(async ({ channel, audio, sampleRate, endedAt, text: nativeText, embedding }: QueuedSegment) => {
     let resampled = audio
     let text = nativeText?.trim()
     // Segments from the native pipeline (Tauri) arrive already transcribed
@@ -168,7 +168,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
       echo.record(channel, text, endedAt)
     }
 
-    const speaker = await diarization.labelFor(channel, resampled)
+    const speaker = await diarization.labelFor(channel, resampled, embedding)
     updateSegments(segs => appendToSegments(segs, speaker, text))
     lastMicAppendRef.current = channel === 'mic' ? { speaker, text } : null
 

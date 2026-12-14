@@ -62,6 +62,8 @@ hound = "3.5"
 aes-gcm = "0.10"
 # Documents: text of PDFs (pure Rust, no network)
 pdf-extract = "0.12"
+# Speaker embeddings (Speakers mode): ONNX in pure Rust, no ONNX Runtime library
+tract-onnx = "0.23"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Apple Silicon GPU

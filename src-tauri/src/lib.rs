@@ -10,5 +10,6 @@ pub mod macos;
 pub mod models;
 pub mod screen;
 pub mod segmenter;
+pub mod speaker;
 pub mod vault;
 pub mod whisper;

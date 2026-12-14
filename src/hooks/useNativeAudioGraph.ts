@@ -51,6 +51,7 @@ export function useNativeAudioGraph(api: NativeAudioAPI, { onSegment, maxSegment
           sampleRate: 16000,
           endedAt: e.ended_at || Date.now(),
           text: e.text,
+          embedding: e.embedding,
         })
         // A failed phrase doesn't stop the recording; the next one clears it
         setErrorMsg('')

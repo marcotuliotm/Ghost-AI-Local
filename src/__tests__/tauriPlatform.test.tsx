@@ -67,6 +67,20 @@ describe('Tauri ghostAPI: desktop features', () => {
     expect(invoke).toHaveBeenCalledWith('permission_status', { kind: 'screen' })
   })
 
+  it('loads the speaker model in the app process and forwards its progress', async () => {
+    invoke.mockResolvedValue({ status: 'ready' })
+    expect(await tauriGhostAPI.embedLoad()).toEqual({ status: 'ready' })
+    expect(invoke).toHaveBeenCalledWith('speaker_load')
+    await tauriGhostAPI.embedStatus()
+    expect(invoke).toHaveBeenCalledWith('speaker_status')
+
+    const progress = vi.fn()
+    tauriGhostAPI.onEmbedProgress(progress)
+    await waitFor(() => expect(listeners.has('embed-progress')).toBe(true))
+    listeners.get('embed-progress')!({ payload: { status: 'download', message: 'Downloading speaker model… 40%', progress: 40 } })
+    expect(progress).toHaveBeenCalledWith({ status: 'download', message: 'Downloading speaker model… 40%', progress: 40 })
+  })
+
   it('delivers shortcut and tray events to subscribers', async () => {
     const onShot = vi.fn()
     const onVisible = vi.fn()

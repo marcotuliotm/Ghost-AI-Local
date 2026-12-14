@@ -7,6 +7,10 @@
 //! --whisper  a WHISPER_CATALOG file name (downloaded on first use) or a path
 //!            (default ggml-base.bin)
 //! --lang     en, pt, es, … or auto (default en)
+//! --file     one WAV, or several separated by commas (played one after the
+//!            other with a pause, as system audio)
+//! --speakers wavlm-base-plus-sv model.onnx: label system phrases A/B/C by
+//!            voice (same embeddings + 0.85 cosine clustering as Speakers mode)
 //! --gemma    also load a Gemma 4 GGUF in the same process and ask it for a
 //!            reply to the transcript (whisper.cpp + llama.cpp side by side)
 
@@ -72,21 +76,32 @@ fn main() -> Result<(), String> {
     let language = arg("--lang").unwrap_or_else(|| "en".into());
     let max_segment: f32 = arg("--max-segment").and_then(|s| s.parse().ok()).unwrap_or(10.0);
 
+    let speaker: ghost_ai::speaker::SpeakerSlot = Default::default();
+    if let Some(path) = arg("--speakers") {
+        let t = Instant::now();
+        *speaker.write().unwrap() = Some(Arc::new(ghost_ai::speaker::SpeakerModel::load(std::path::Path::new(&path))?));
+        eprintln!("Speaker model ready in {} ms", t.elapsed().as_millis());
+    }
+    // Online clustering like src/lib/diarization.ts: (centroid, count) per letter
+    let clusters: Arc<Mutex<Vec<(Vec<f32>, f32)>>> = Arc::default();
     let transcript: Arc<Mutex<Vec<String>>> = Arc::default();
     let (done_tx, done_rx) = mpsc::channel::<()>();
     let t = transcript.clone();
     let sink: ghost_ai::listen::EventSink = Arc::new(move |e: ListenEvent| match e {
         ListenEvent::Loading => eprintln!("Loading Whisper…"),
         ListenEvent::Listening { model, load_ms } => eprintln!("Whisper {model} ready in {load_ms} ms"),
-        ListenEvent::Segment { channel, text, language, audio_ms, transcribe_ms, queued, .. } => {
+        ListenEvent::Segment { channel, text, language, audio_ms, transcribe_ms, queued, embedding, .. } => {
+            let who = match embedding {
+                Some(e) => cluster(&mut clusters.lock().unwrap(), e),
+                None => label(channel).to_string(),
+            };
             println!(
-                "{}: {text}    [{language}, {:.1}s audio, {transcribe_ms} ms, {:.0}x real time{}]",
-                label(channel),
+                "{who}: {text}    [{language}, {:.1}s audio, {transcribe_ms} ms, {:.0}x real time{}]",
                 audio_ms as f64 / 1000.0,
                 audio_ms as f64 / transcribe_ms.max(1) as f64,
                 if queued > 0 { format!(", {queued} queued") } else { String::new() }
             );
-            t.lock().unwrap().push(format!("{}: {text}", label(channel)));
+            t.lock().unwrap().push(format!("{who}: {text}"));
         }
         ListenEvent::Skipped { channel, reason } => eprintln!("  ({} segment skipped: {reason})", label(channel)),
         ListenEvent::Error { message } => eprintln!("Error: {message}"),
@@ -95,14 +110,17 @@ fn main() -> Result<(), String> {
             let _ = done_tx.send(());
         }
     });
-    let pipeline = Pipeline::start(model, language, max_segment, sink);
+    let pipeline = Pipeline::start(model, language, max_segment, speaker, sink);
     let started = Instant::now();
 
-    if let Some(file) = arg("--file") {
-        let audio = read_wav(&file)?;
-        eprintln!("{file}: {:.1}s of audio", audio.len() as f64 / SAMPLE_RATE as f64);
-        for block in audio.chunks(1600) {
-            pipeline.feed(Channel::System, block);
+    if let Some(files) = arg("--file") {
+        for file in files.split(',') {
+            let mut audio = read_wav(file)?;
+            eprintln!("{file}: {:.1}s of audio", audio.len() as f64 / SAMPLE_RATE as f64);
+            audio.extend(std::iter::repeat(0.0).take(SAMPLE_RATE as usize));
+            for block in audio.chunks(1600) {
+                pipeline.feed(Channel::System, block);
+            }
         }
     } else {
         let source = match arg("--live").as_deref() {
@@ -163,4 +181,27 @@ fn main() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Letter for an embedding: the closest centroid at ≥ 0.85, else a new one
+fn cluster(clusters: &mut Vec<(Vec<f32>, f32)>, e: Vec<f32>) -> String {
+    let dot = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>();
+    let best = clusters
+        .iter()
+        .enumerate()
+        .map(|(i, (c, _))| (i, dot(c, &e) / dot(c, c).sqrt().max(1e-9)))
+        .max_by(|a, b| a.1.total_cmp(&b.1));
+    let i = match best {
+        Some((i, sim)) if sim >= 0.85 => {
+            let (c, n) = &mut clusters[i];
+            c.iter_mut().zip(&e).for_each(|(x, y)| *x = (*x * *n + y) / (*n + 1.0));
+            *n += 1.0;
+            i
+        }
+        _ => {
+            clusters.push((e, 1.0));
+            clusters.len() - 1
+        }
+    };
+    char::from(b'A' + (i as u8).min(25)).to_string()
 }

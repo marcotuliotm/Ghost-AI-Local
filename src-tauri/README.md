@@ -15,12 +15,13 @@ Electron app (`src/`), with a Rust backend in place of `electron/`:
 
 The Electron app keeps working on `main` until this one has everything.
 
-## Status (stage 3)
+## Status (stage 4)
 
 | Works | Not ported yet (shows "Not available in the Tauri version yet.") |
 |---|---|
-| Chat with the built-in Gemma 4 (streaming, reasoning, Stop, queue) | Speaker separation A/B/C (system audio is labeled "Other") |
-| Chat with a local Ollama (status, models, streaming, cloud models refused) | Reading the Electron app's saved sessions (its files are encrypted with Electron's key) |
+| Chat with the built-in Gemma 4 (streaming, reasoning, Stop, queue) | Reading the Electron app's saved sessions (its files are encrypted with Electron's key) |
+| Chat with a local Ollama (status, models, streaming, cloud models refused) | |
+| Speakers mode: system-audio phrases labeled A/B/C by voice (same `wavlm-base-plus-sv` model as Electron, ~400 MB, run in Rust by tract; reuses the Electron app's download) | |
 | Built-in model catalog: download / resume / cancel / delete | |
 | Screenshots with the built-in Gemma 4: its vision projector (mmproj Q8_0, ~150–530 MB) downloads with the model, or later with "Add image support" | |
 | Listening: Mic / System / Both, Whisper model + language, live interval | |
@@ -67,6 +68,7 @@ Headless checks (no window):
 cd src-tauri
 cargo test --release --lib                                         # Rust unit tests
 cargo run --release --bin listen -- --live system --seconds 60     # capture + Whisper
+cargo run --release --bin listen -- --file a.wav,b.wav --speakers model.onnx   # + A/B/C by voice
 cargo run --release --bin bench -- <path to gemma-4-E2B-it.Q4_K_M.gguf>
 cargo run --release --bin bench -- <model.gguf> --image <model.mmproj.Q8_0.gguf> <picture.png>
 ```
@@ -86,6 +88,7 @@ with that entry into `dist-tauri/`.
 | `src/hooks/useNativeAudioGraph.ts` | Same shape as `useAudioGraph`, driven by `nativeAudio` events: segments arrive already transcribed and go through AudioCapture's usual queue (echo filter, Questions, Auto) |
 | `src/platform/tauriSessions.ts`, `tauriDocuments.ts` | Session history and documents with the same rules as `electron/sessions.ts` / `electron/documents.ts` (shared `src/lib/sessions.ts`, `src/lib/rag.ts`); files go through Rust |
 | `src-tauri/src/vault.rs` | Encrypted session files (AES-256-GCM, key created in the Keychain on first use; nothing is saved without it) |
+| `src-tauri/src/speaker.rs` | Speaker embeddings: wavlm-base-plus-sv ONNX run by tract (pure Rust) on a fixed 4 s window (short phrases repeated, long ones centered) |
 | `src-tauri/src/docs.rs` | Reading picked documents (PDF text, UTF-8) and the index file |
 | `src-tauri/src/main.rs` | Commands: settings, `local_http` / `local_http_stream` (Ollama), built-in models + `builtin_chat`, `whisper_load`, `audio_start` / `audio_stop`, save dialog, clipboard, window actions |
 | `src-tauri/src/desktop.rs` | Window (visibility, opacity, compact mode, level), global shortcuts, tray, screenshots + the crop window, permissions |

@@ -101,6 +101,25 @@ describe('native audio pipeline (Tauri)', () => {
     expect(await screen.findByText(/Screen Recording permission is required/)).toBeInTheDocument()
   })
 
+  it('labels system speakers from the embeddings the native pipeline sends', async () => {
+    window.ghostAPI.embedLoad = vi.fn().mockResolvedValue({ status: 'ready' })
+    render(<AudioCapture {...props} />)
+    fireEvent.click(await screen.findByText('System'))
+    fireEvent.click(await screen.findByText('Speakers'))
+    await waitFor(() => expect(window.ghostAPI.embedLoad).toHaveBeenCalled())
+    fireEvent.click(await screen.findByTitle(/Transcribe/))
+    await waitFor(() => expect(native.start).toHaveBeenCalled())
+
+    act(() => native.emit({ ...segment('system', 'first voice speaking'), embedding: [1, 0] }))
+    expect(await screen.findByText('first voice speaking')).toBeInTheDocument()
+    act(() => native.emit({ ...segment('system', 'second voice answering'), embedding: [0, 1] }))
+    expect(await screen.findByText('second voice answering')).toBeInTheDocument()
+    const chips = screen.getAllByTitle('Click to rename this speaker').map(c => c.textContent?.trim())
+    expect(chips).toEqual(['A', 'B'])
+    // The renderer has no audio for native segments: nothing is embedded here
+    expect(window.ghostAPI.embedSpeaker).not.toHaveBeenCalled()
+  })
+
   it('maps RMS to a 0-1 meter level', () => {
     expect(levelFromRms(0)).toBe(0)
     expect(levelFromRms(-1)).toBe(0)

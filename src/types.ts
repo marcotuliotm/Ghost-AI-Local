@@ -163,6 +163,8 @@ export type NativeAudioEvent =
       transcribe_ms: number
       queued: number
       ended_at: number
+      // voice fingerprint of a system-audio phrase once the speaker model is loaded
+      embedding?: number[]
     }
   | { type: 'skipped'; channel: 'mic' | 'system'; reason: string }
   | { type: 'error'; message: string }

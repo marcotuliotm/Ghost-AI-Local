@@ -24,6 +24,7 @@ use ghost_ai::models::{self, CATALOG};
 use ghost_ai::vault::{self, Vault};
 use ghost_ai::whisper;
 use ghost_ai::docs;
+use ghost_ai::speaker;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -44,6 +45,10 @@ struct AppState {
     listening: Mutex<Option<(Option<Capture>, Arc<Pipeline>)>>,
     /// Session files, created on the first sessions call (it reads the Keychain)
     vault: OnceLock<Vault>,
+    /// Speaker model (Speakers mode), shared with the capture pipeline
+    speaker: ghost_ai::speaker::SpeakerSlot,
+    /// idle | loading | ready | error, and the error
+    speaker_status: Mutex<(&'static str, Option<String>)>,
 }
 
 #[derive(Default)]
@@ -426,6 +431,72 @@ fn whisper_status(state: State<'_, AppState>) -> Value {
     json!({ "status": if w.status.is_empty() { "idle" } else { w.status }, "model": w.model, "error": w.error })
 }
 
+// --- Speaker embeddings (Speakers mode) ---
+
+fn embed_progress(app: &AppHandle, status: &str, message: &str, progress: f64) {
+    let _ = app.emit("embed-progress", json!({ "status": status, "message": message, "progress": progress }));
+}
+
+/// Download (first use, from huggingface.co) and load the speaker model.
+/// Recordings in progress embed their next phrases with it.
+#[tauri::command]
+async fn speaker_load(app: AppHandle) -> Value {
+    {
+        let state = app.state::<AppState>();
+        let mut status = state.speaker_status.lock().unwrap();
+        match status.0 {
+            "ready" => return json!({ "status": "ready" }),
+            "loading" => return json!({ "status": "loading" }),
+            _ => *status = ("loading", None),
+        }
+    }
+    let a = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let state = a.state::<AppState>();
+        let own = state.whisper_dir();
+        let mut dirs = vec![own.clone()];
+        dirs.extend(electron_data_dirs().into_iter().map(|d| d.join("whisper-models")));
+        let path = match speaker::find(&dirs) {
+            Some(p) => p,
+            None => {
+                embed_progress(&a, "download", "Downloading speaker model…", 0.0);
+                let file = speaker::FILE.rsplit('/').next().unwrap_or(speaker::FILE);
+                models::download_file(&speaker::url(), file, speaker::SIZE, &speaker::model_dir(&own), &AtomicBool::new(false), |d, t| {
+                    let pct = if t > 0 { (d as f64 * 100.0 / t as f64).round() } else { 0.0 };
+                    embed_progress(&a, "download", &format!("Downloading speaker model… {pct:.0}%"), pct);
+                })?
+            }
+        };
+        embed_progress(&a, "download", "Loading speaker model…", 100.0);
+        let model = speaker::SpeakerModel::load(&path)?;
+        *state.speaker.write().unwrap() = Some(Arc::new(model));
+        Ok::<(), String>(())
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()));
+    let state = app.state::<AppState>();
+    let mut status = state.speaker_status.lock().unwrap();
+    match result {
+        Ok(()) => {
+            *status = ("ready", None);
+            embed_progress(&app, "ready", "Speaker model ready", 100.0);
+            json!({ "status": "ready" })
+        }
+        Err(e) => {
+            *status = ("error", Some(e.clone()));
+            eprintln!("[speaker] {e}");
+            embed_progress(&app, "error", &e, 0.0);
+            json!({ "status": "error", "error": e })
+        }
+    }
+}
+
+#[tauri::command]
+fn speaker_status(state: State<'_, AppState>) -> Value {
+    let status = state.speaker_status.lock().unwrap();
+    json!({ "status": status.0, "error": status.1 })
+}
+
 /// Capture `source` and transcribe it in this process; results stream as
 /// `listen-event` (level, segment, error, stopped…).
 #[tauri::command]
@@ -468,7 +539,13 @@ fn audio_start(app: AppHandle, state: State<'_, AppState>, source: Source, langu
         last_audio,
     });
     let capture = start_capture(&restart)?;
-    let pipeline = Pipeline::start(dir.join(entry.file), language, max_segment_seconds.unwrap_or(10.0).clamp(3.0, 30.0), sink);
+    let pipeline = Pipeline::start(
+        dir.join(entry.file),
+        language,
+        max_segment_seconds.unwrap_or(10.0).clamp(3.0, 30.0),
+        state.speaker.clone(),
+        sink,
+    );
     let _ = target.set(pipeline.clone());
     *listening = Some((Some(capture), pipeline));
     if source != Source::System {
@@ -741,6 +818,8 @@ fn main() {
                 whisper: Mutex::new(WhisperState::default()),
                 listening: Mutex::new(None),
                 vault: OnceLock::new(),
+                speaker: Default::default(),
+                speaker_status: Mutex::new(("idle", None)),
             });
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {
@@ -772,6 +851,8 @@ fn main() {
             builtin_chat,
             whisper_load,
             whisper_status,
+            speaker_load,
+            speaker_status,
             audio_start,
             audio_stop,
             save_text_file,

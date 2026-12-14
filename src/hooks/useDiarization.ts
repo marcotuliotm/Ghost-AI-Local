@@ -58,12 +58,14 @@ export function useDiarization(speakerThreshold: number | undefined) {
   }, [enabled, embedStatus, loadEmbed])
 
   // Speaker label for a transcribed segment ('' when Speakers is off).
-  // `audio16k` is the segment resampled to 16 kHz.
-  const labelFor = useCallback(async (channel: Channel, audio16k: Float32Array): Promise<string> => {
+  // `audio16k` is the segment resampled to 16 kHz; `precomputed` is the
+  // embedding the native pipeline (Tauri) sent with an already transcribed
+  // segment, which carries no audio.
+  const labelFor = useCallback(async (channel: Channel, audio16k: Float32Array, precomputed?: number[]): Promise<string> => {
     if (!enabledRef.current) return ''
     if (channel === 'mic') return 'You'
-    let embedding: number[] | null = null
-    if (embedReadyRef.current) {
+    let embedding: number[] | null = precomputed ?? null
+    if (!embedding && embedReadyRef.current && audio16k.length > 0) {
       try {
         const res = await window.ghostAPI.embedSpeaker(audio16k.buffer as ArrayBuffer)
         if (res.success && res.embedding) embedding = res.embedding

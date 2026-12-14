@@ -62,6 +62,7 @@ const httpLines = channel<{ requestId: string; line: string }>('http-line')
 const llamaProgress = channel<{ id: string; downloaded: number; total: number }>('llamacpp-progress')
 const whisperProgress = channel<{ status: string; message: string; progress: number; model?: string }>('whisper-progress')
 const listenEvents = channel<NativeAudioEvent>('listen-event')
+const embedProgress = channel<{ status: 'download' | 'ready' | 'error'; message: string; progress: number }>('embed-progress')
 // Ollama chunks are parsed here and handed to the same subscribers as the built-in ones
 const chunkSubscribers = new Set<Handler<StreamChunk>>()
 streamChunks.subscribe(chunk => chunkSubscribers.forEach(h => h(chunk)))
@@ -384,11 +385,12 @@ export const tauriGhostAPI: GhostAPI = {
   whisperStatus: () => invoke('whisper_status'),
   onWhisperProgress: cb => whisperProgress.subscribe(cb),
 
-  // Speaker separation: not ported yet (system audio is labeled "Other")
-  embedLoad: async () => ({ status: 'error', error: NOT_AVAILABLE }),
-  embedSpeaker: async () => ({ success: false, error: NOT_AVAILABLE }),
-  embedStatus: async () => ({ status: 'idle' }),
-  onEmbedProgress: noUnsubscribe,
+  // Speaker separation: the Rust pipeline embeds each system-audio phrase
+  // once the model is loaded and sends it with the phrase (nativeAudio)
+  embedLoad: () => invoke('speaker_load'),
+  embedSpeaker: async () => ({ success: false, error: 'Speaker embeddings run in the native audio pipeline' }),
+  embedStatus: () => invoke('speaker_status'),
+  onEmbedProgress: cb => embedProgress.subscribe(cb),
 
   saveConversation: payload => invoke('save_text_file', {
     content: payload.content,
