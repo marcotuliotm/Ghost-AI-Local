@@ -164,7 +164,8 @@ fn builtin_list(state: State<'_, AppState>) -> Value {
                 .and_then(|md| md.modified().ok())
                 .map(iso8601)
                 .unwrap_or_default();
-            json!({ "fileName": m.file, "size": m.size, "modifiedAt": modified })
+            let vision = CATALOG.iter().any(|c| c.file == m.file).then(|| models::vision_for(&dirs, &m.file).is_some());
+            json!({ "fileName": m.file, "size": m.size, "modifiedAt": modified, "vision": vision })
         })
         .collect();
     let downloads: Vec<Value> = state
@@ -174,7 +175,7 @@ fn builtin_list(state: State<'_, AppState>) -> Value {
         .iter()
         .map(|(id, (_, d, t))| json!({ "id": id, "downloaded": d, "total": t }))
         .collect();
-    json!({ "installed": installed, "downloads": downloads, "engineAvailable": true })
+    json!({ "installed": installed, "downloads": downloads, "engineAvailable": true, "imageSupport": true })
 }
 
 /// Resolves when the download ends; progress arrives as `llamacpp-progress`
@@ -193,9 +194,10 @@ async fn builtin_download(app: AppHandle, id: String) -> Value {
         downloads.insert(id.clone(), (cancel.clone(), 0, model.size));
     }
     let dir = app.state::<AppState>().data_dir.join("llm-models");
+    let dirs = app.state::<AppState>().model_dirs();
     let a = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        models::download(&model, &dir, &cancel, |downloaded, total| {
+        models::download(&model, &dir, &dirs, &cancel, |downloaded, total| {
             if let Some(entry) = a.state::<AppState>().downloads.lock().unwrap().get_mut(model.id) {
                 entry.1 = downloaded;
                 entry.2 = total;
@@ -240,6 +242,33 @@ fn builtin_delete(state: State<'_, AppState>, file_name: String) -> Value {
 struct ChatMessageIn {
     role: String,
     content: String,
+    /// Ollama-style images: base64 PNG/JPEG (a data: URL prefix is tolerated)
+    #[serde(default)]
+    images: Vec<String>,
+}
+
+const MAX_IMAGE_BYTES: usize = 32 * 1024 * 1024;
+
+fn messages_in(messages: Vec<ChatMessageIn>) -> Result<Vec<Message>, String> {
+    use base64::Engine as _;
+    messages
+        .into_iter()
+        .map(|m| {
+            let images = m
+                .images
+                .iter()
+                .map(|img| {
+                    let b64 = img.split_once(";base64,").map_or(img.as_str(), |(_, data)| data);
+                    let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|_| "Unreadable image".to_string())?;
+                    if bytes.len() > MAX_IMAGE_BYTES {
+                        return Err("Image too large".to_string());
+                    }
+                    Ok(bytes)
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            Ok(Message { role: m.role, content: m.content, images })
+        })
+        .collect()
 }
 
 /// A reply from Gemma in this process. With `stream`, chunks arrive as
@@ -259,6 +288,19 @@ async fn builtin_chat(
     let Some(model_path) = models::resolve(&state.model_dirs(), &file_name) else {
         return json!({ "success": false, "error": "That built-in model isn't downloaded. Download it in Settings." });
     };
+    let messages = match messages_in(messages) {
+        Ok(m) => m,
+        Err(e) => return json!({ "success": false, "error": e }),
+    };
+    let vision_path = models::vision_for(&state.model_dirs(), &file_name);
+    if vision_path.is_none() && messages.iter().any(|m| !m.images.is_empty()) {
+        let error = if CATALOG.iter().any(|c| c.file == file_name) {
+            "Image support for this model isn't downloaded yet. In Settings > Built-in engine, click \"Add image support\"."
+        } else {
+            "This built-in model has no image support. To analyze screenshots, use a Gemma 4 model from the list or a vision model in Ollama."
+        };
+        return json!({ "success": false, "error": error });
+    }
     let cancel = Arc::new(AtomicBool::new(false));
     state.streams.lock().unwrap().insert(request_id.clone(), cancel.clone());
     let (tx, rx) = mpsc::channel::<Value>();
@@ -268,7 +310,8 @@ async fn builtin_chat(
     let started = state.engine.chat(ChatRequest {
         model_path,
         n_ctx: num_ctx.unwrap_or(DEFAULT_CONTEXT),
-        messages: messages.into_iter().map(|m| Message { role: m.role, content: m.content }).collect(),
+        vision_path,
+        messages,
         think,
         cancel,
         on_event: Box::new(move |event| match event {

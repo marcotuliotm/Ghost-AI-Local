@@ -4,11 +4,25 @@
 
 use serde::Deserialize;
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
 pub struct Message {
     pub role: String,
     pub content: String,
+    /// Encoded images (PNG/JPEG bytes) attached to this message, shown to the
+    /// model before its text. Need the model's vision projector.
+    #[serde(skip)]
+    pub images: Vec<Vec<u8>>,
 }
+
+impl Message {
+    pub fn new(role: impl Into<String>, content: impl Into<String>) -> Self {
+        Self { role: role.into(), content: content.into(), images: Vec::new() }
+    }
+}
+
+/// Where an image goes in the prompt (llama.cpp's multimodal marker); the
+/// vision projector replaces it with `<|image>` + the image's embeddings + `<image|>`
+pub const MEDIA_MARKER: &str = "<__media__>";
 
 const TURN_START: &str = "<|turn>";
 const TURN_END: &str = "<turn|>";
@@ -48,12 +62,15 @@ pub fn format_prompt(messages: &[Message], think: bool) -> String {
             "assistant" | "model" => "model",
             _ => continue,
         };
+        // Images first, then the text (as the template renders image parts)
+        let mut content = MEDIA_MARKER.repeat(m.images.len());
+        content.push_str(&m.content.replace(MEDIA_MARKER, ""));
         match turns.last_mut() {
             Some((r, text)) if *r == role => {
                 text.push_str("\n\n");
-                text.push_str(&m.content);
+                text.push_str(&content);
             }
-            _ => turns.push((role, m.content.clone())),
+            _ => turns.push((role, content)),
         }
     }
     for (role, text) in turns {
@@ -225,7 +242,17 @@ mod tests {
     use super::*;
 
     fn msg(role: &str, content: &str) -> Message {
-        Message { role: role.into(), content: content.into() }
+        Message::new(role, content)
+    }
+
+    #[test]
+    fn images_become_markers_before_the_text() {
+        let mut m = msg("user", "What is this? <__media__>");
+        m.images = vec![vec![1], vec![2]];
+        assert_eq!(
+            format_prompt(&[m], false),
+            "<|turn>user\n<__media__><__media__>What is this? <turn|>\n<|turn>model\n"
+        );
     }
 
     // Expected strings rendered from the Gemma 4 GGUF's Jinja chat template

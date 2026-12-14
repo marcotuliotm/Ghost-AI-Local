@@ -34,6 +34,20 @@ describe('Tauri ghostAPI: desktop features', () => {
     expect(res.failed.sort()).toEqual(['focusInput', 'screenshot'])
   })
 
+  it('sends screenshots to the built-in engine with the message', async () => {
+    invoke.mockResolvedValue({ success: true, content: 'A chart' })
+    const res = await tauriGhostAPI.ollamaChat({
+      model: 'llama.cpp/gemma-4-E2B-it.Q4_K_M',
+      baseUrl: 'http://localhost:11434',
+      messages: [{ role: 'user', content: 'What is this?', images: ['AAAA'] }, { role: 'assistant', content: 'Hi' }],
+    })
+    expect(res).toEqual({ success: true, message: { role: 'assistant', content: 'A chart' } })
+    const [cmd, args] = invoke.mock.calls[0]
+    expect(cmd).toBe('builtin_chat')
+    expect(args.fileName).toBe('gemma-4-E2B-it.Q4_K_M.gguf')
+    expect(args.messages).toEqual([{ role: 'user', content: 'What is this?', images: ['AAAA'] }, { role: 'assistant', content: 'Hi' }])
+  })
+
   it('maps window calls to Rust commands', () => {
     invoke.mockResolvedValue(undefined)
     tauriGhostAPI.setOpacity(0.7)

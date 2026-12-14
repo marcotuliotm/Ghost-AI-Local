@@ -21,6 +21,8 @@ export interface LlamaCppCatalogModel {
   fileName: string
   sizeBytes: number
   description: string
+  // Image support (vision projector) the Tauri version downloads with the model
+  visionSizeBytes?: number
 }
 
 // Gemma 4 instruction-tuned GGUFs, Q4_K_M (best size/quality trade-off).
@@ -32,6 +34,7 @@ export const LLAMACPP_CATALOG: LlamaCppCatalogModel[] = [
     repo: 'giladgd/gemma-4-E2B-it-GGUF',
     fileName: 'gemma-4-E2B-it.Q4_K_M.gguf',
     sizeBytes: 3_455_404_448,
+    visionSizeBytes: 557_368_256,
     description: 'Fastest. Works on 8 GB of memory.',
   },
   {
@@ -40,6 +43,7 @@ export const LLAMACPP_CATALOG: LlamaCppCatalogModel[] = [
     repo: 'giladgd/gemma-4-E4B-it-GGUF',
     fileName: 'gemma-4-E4B-it.Q4_K_M.gguf',
     sizeBytes: 5_390_341_568,
+    visionSizeBytes: 559_875_008,
     description: 'Recommended. Needs 16 GB of memory.',
   },
   {
@@ -48,6 +52,7 @@ export const LLAMACPP_CATALOG: LlamaCppCatalogModel[] = [
     repo: 'giladgd/gemma-4-12B-it-GGUF',
     fileName: 'gemma-4-12B-it.Q4_K_M.gguf',
     sizeBytes: 7_381_382_336,
+    visionSizeBytes: 158_987_904,
     description: 'Best answers, slower. Needs 24 GB of memory.',
   },
 ]
@@ -96,6 +101,8 @@ export interface LlamaCppInstalledModel {
   fileName: string
   size: number
   modifiedAt: string
+  // Tauri version: whether the model's image support is downloaded (absent in Electron)
+  vision?: boolean
 }
 
 // Installed GGUFs in the shape of an Ollama /api/tags entry, for the model list

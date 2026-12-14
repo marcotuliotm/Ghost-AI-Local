@@ -6,6 +6,7 @@ import {
   LLAMA_SERVER_MISSING,
   LLAMACPP_CATALOG,
   llamaCppModelName,
+  type LlamaCppCatalogModel,
   type LlamaCppInstalledModel,
 } from '../lib/llamacpp'
 
@@ -26,7 +27,7 @@ const BUTTON_CLASS = 'px-2 py-0.5 rounded-full text-callout bg-ghost-fill text-g
  * from huggingface.co, cancel/resume, use, delete. No Ollama needed.
  */
 export function BuiltInModels({ selectedModel, onUse, onChange, compact }: BuiltInModelsProps) {
-  const { installed, downloads, errors, engineAvailable, download, cancel, remove } = useLlamaCpp(onChange)
+  const { installed, downloads, errors, engineAvailable, imageSupport, download, cancel, remove } = useLlamaCpp(onChange)
   // Delete asks for a second click
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
@@ -34,13 +35,18 @@ export function BuiltInModels({ selectedModel, onUse, onChange, compact }: Built
   // GGUFs copied into the folder by hand are listed too
   const extra = installed.filter(m => !catalogModelForFile(m.fileName))
 
-  const renderInstalled = (file: LlamaCppInstalledModel) => {
+  const renderInstalled = (file: LlamaCppInstalledModel, model?: LlamaCppCatalogModel) => {
     const name = llamaCppModelName(file.fileName)
     const active = name === selectedModel
     return (
       <div className="flex items-center gap-1">
         <span className="text-subhead text-ghost-text-muted">Downloaded · {formatBytes(file.size)}</span>
         <span className="ml-auto" />
+        {model && file.vision === false && (
+          <button onClick={() => download(model.id)} className={BUTTON_CLASS} title="Lets this model read screenshots">
+            Add image support{model.visionSizeBytes ? ` · ${formatBytes(model.visionSizeBytes)}` : ''}
+          </button>
+        )}
         {active ? (
           <span className="text-callout text-ghost-accent">In use</span>
         ) : (
@@ -67,19 +73,20 @@ export function BuiltInModels({ selectedModel, onUse, onChange, compact }: Built
         const file = installedByFile.get(model.fileName)
         const progress = downloads[model.id]
         const pct = progress && progress.total > 0 ? Math.floor((progress.downloaded / progress.total) * 100) : 0
+        const totalBytes = progress && progress.total > 0 ? progress.total : model.sizeBytes
         return (
           <div key={model.id} className="space-y-0.5" data-testid={`builtin-${model.id}`}>
             <div className="text-body text-ghost-text">
               {model.label}
               <span className="ml-1 text-subhead text-ghost-text-muted">{formatBytes(model.sizeBytes)} · {model.description}</span>
             </div>
-            {file ? renderInstalled(file) : progress ? (
+            {file && !progress ? renderInstalled(file, model) : progress ? (
               <div className="flex items-center gap-2">
                 <div className="flex-1 bg-ghost-fill rounded-full h-1 overflow-hidden" role="progressbar" aria-valuenow={pct}>
                   <div className="bg-ghost-accent h-1 rounded-full transition-all duration-300" style={{ width: `${Math.max(2, pct)}%` }} />
                 </div>
                 <span className="text-subhead text-ghost-text-muted tabular-nums">
-                  {pct}% of {formatBytes(model.sizeBytes)}
+                  {pct}% of {formatBytes(totalBytes)}
                 </span>
                 <button onClick={() => cancel(model.id)} className={BUTTON_CLASS}>Cancel</button>
               </div>
@@ -98,7 +105,10 @@ export function BuiltInModels({ selectedModel, onUse, onChange, compact }: Built
       ))}
       {!compact && (
         <p className="text-subhead text-ghost-text-muted opacity-60">
-          Runs with llama.cpp on this Mac — no Ollama needed. Models download once from huggingface.co (a canceled download resumes). Text only: screenshots need a vision model in Ollama.
+          Runs with llama.cpp on this Mac — no Ollama needed. Models download once from huggingface.co (a canceled download resumes).{' '}
+          {imageSupport
+            ? 'Image support (to read screenshots) downloads with each model.'
+            : 'Text only: screenshots need a vision model in Ollama.'}
         </p>
       )}
     </div>

@@ -42,7 +42,7 @@ export interface GhostAPI {
   ollamaStatus: (baseUrl: string) => Promise<{ connected: boolean; ollamaConnected?: boolean; models: OllamaModel[]; embeddingModels?: string[]; error?: string }>
 
   // Built-in engine (llama.cpp): downloaded GGUFs and downloads in progress
-  llamaCppList: () => Promise<{ installed: LlamaCppInstalledModel[]; downloads: LlamaCppDownloadProgress[]; engineAvailable?: boolean }>
+  llamaCppList: () => Promise<{ installed: LlamaCppInstalledModel[]; downloads: LlamaCppDownloadProgress[]; engineAvailable?: boolean; imageSupport?: boolean }>
   // Download a catalog model from huggingface.co (resolves when it ends)
   llamaCppDownload: (id: string) => Promise<{ success: boolean; fileName?: string; error?: string; canceled?: boolean }>
   // Stop a download; the partial file is kept and the next download resumes

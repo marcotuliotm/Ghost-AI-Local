@@ -9,6 +9,8 @@ Electron app (`src/`), with a Rust backend in place of `electron/`:
 - **Whisper runs inside the app process** too (whisper.cpp compiled in), and
   the app captures **system audio (ScreenCaptureKit)** and the **microphone**
   itself, so nothing depends on Chromium.
+- **Gemma 4 reads screenshots** in the app too (llama.cpp's multimodal
+  library with the model's vision projector), so screenshots need no Ollama.
 - App size: ~16 MB (the Electron app ships ~250 MB of Electron alone).
 
 The Electron app keeps working on `main` until this one has everything.
@@ -20,6 +22,7 @@ The Electron app keeps working on `main` until this one has everything.
 | Chat with the built-in Gemma 4 (streaming, reasoning, Stop, queue) | Speaker separation A/B/C (system audio is labeled "Other") |
 | Chat with a local Ollama (status, models, streaming, cloud models refused) | Documents (retrieval) |
 | Built-in model catalog: download / resume / cancel / delete | Session history |
+| Screenshots with the built-in Gemma 4: its vision projector (mmproj Q8_0, ~150–530 MB) downloads with the model, or later with "Add image support" | |
 | Listening: Mic / System / Both, Whisper model + language, live interval | Auto-restart of a dropped system-audio stream |
 | Echo filter (Both), Questions, Auto, renaming speakers, notes, presets | |
 | Settings (`settings.json`; reads the Electron app's on first run) | |
@@ -62,6 +65,7 @@ cd src-tauri
 cargo test --release --lib                                         # Rust unit tests
 cargo run --release --bin listen -- --live system --seconds 60     # capture + Whisper
 cargo run --release --bin bench -- <path to gemma-4-E2B-it.Q4_K_M.gguf>
+cargo run --release --bin bench -- <model.gguf> --image <model.mmproj.Q8_0.gguf> <picture.png>
 ```
 
 Set `GHOST_LLAMA_LOGS=1` to see llama.cpp's own logs.

@@ -137,12 +137,10 @@ fn main() -> Result<(), String> {
         engine.chat(ChatRequest {
             model_path: PathBuf::from(gguf),
             n_ctx: DEFAULT_CONTEXT,
+            vision_path: None,
             messages: vec![
-                Message { role: "system".into(), content: "You help the user during a conversation. Be brief.".into() },
-                Message {
-                    role: "user".into(),
-                    content: format!("Transcript:\n{text}\n\nSuggest a short reply I could give."),
-                },
+                Message::new("system", "You help the user during a conversation. Be brief."),
+                Message::new("user", format!("Transcript:\n{text}\n\nSuggest a short reply I could give.")),
             ],
             think: false,
             cancel: Arc::new(AtomicBool::new(false)),

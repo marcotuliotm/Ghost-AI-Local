@@ -18,6 +18,11 @@ pub struct CatalogModel {
     pub file: &'static str,
     pub size: u64,
     pub description: &'static str,
+    /// Image support: the vision projector (mmproj) GGUF and its size. It is
+    /// downloaded next to the model under `vision_file`.
+    pub vision_path: &'static str,
+    pub vision_file: &'static str,
+    pub vision_size: u64,
 }
 
 pub const CATALOG: &[CatalogModel] = &[
@@ -28,6 +33,9 @@ pub const CATALOG: &[CatalogModel] = &[
         file: "gemma-4-E2B-it.Q4_K_M.gguf",
         size: 3_455_404_448,
         description: "Fastest. Works on 8 GB of memory.",
+        vision_path: "mmproj/gemma-4-E2B-it.mmproj.Q8_0.gguf",
+        vision_file: "gemma-4-E2B-it.mmproj.Q8_0.gguf",
+        vision_size: 557_368_256,
     },
     CatalogModel {
         id: "gemma-4-e4b",
@@ -36,6 +44,9 @@ pub const CATALOG: &[CatalogModel] = &[
         file: "gemma-4-E4B-it.Q4_K_M.gguf",
         size: 5_390_341_568,
         description: "Recommended. Needs 16 GB of memory.",
+        vision_path: "mmproj/gemma-4-E4B-it.mmproj.Q8_0.gguf",
+        vision_file: "gemma-4-E4B-it.mmproj.Q8_0.gguf",
+        vision_size: 559_875_008,
     },
     CatalogModel {
         id: "gemma-4-12b",
@@ -44,6 +55,9 @@ pub const CATALOG: &[CatalogModel] = &[
         file: "gemma-4-12B-it.Q4_K_M.gguf",
         size: 7_381_382_336,
         description: "Best answers, slower. Needs 24 GB of memory.",
+        vision_path: "mmproj/gemma-4-12B-it.mmproj.Q8_0.gguf",
+        vision_file: "gemma-4-12B-it.mmproj.Q8_0.gguf",
+        vision_size: 158_987_904,
     },
 ];
 
@@ -75,10 +89,11 @@ pub fn installed(dirs: &[PathBuf]) -> Vec<InstalledModel> {
         let Ok(entries) = fs::read_dir(dir) else { continue };
         for entry in entries.flatten() {
             let file = entry.file_name().to_string_lossy().to_string();
-            if !file.to_lowercase().ends_with(".gguf") || out.iter().any(|m| m.file == file) {
+            if !file.to_lowercase().ends_with(".gguf") || is_vision_file(&file) || out.iter().any(|m| m.file == file) {
                 continue;
             }
-            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            // fs::metadata follows symlinks (a model linked into the folder)
+            let size = fs::metadata(entry.path()).map(|m| m.len()).unwrap_or(0);
             if size == 0 {
                 continue;
             }
@@ -92,6 +107,19 @@ pub fn installed(dirs: &[PathBuf]) -> Vec<InstalledModel> {
     }
     out.sort_by(|a, b| a.file.cmp(&b.file));
     out
+}
+
+/// Vision projectors sit next to the models but aren't models themselves
+pub fn is_vision_file(name: &str) -> bool {
+    name.to_lowercase().contains("mmproj")
+}
+
+/// The vision projector for a model file, when it has been downloaded
+pub fn vision_for(dirs: &[PathBuf], model_file: &str) -> Option<PathBuf> {
+    let model = CATALOG.iter().find(|c| c.file == model_file)?;
+    dirs.iter()
+        .map(|d| d.join(model.vision_file))
+        .find(|p| p.metadata().map(|m| m.len() == model.vision_size).unwrap_or(false))
 }
 
 pub fn is_safe_file_name(name: &str) -> bool {
@@ -109,16 +137,34 @@ pub fn resolve(dirs: &[PathBuf], file: &str) -> Option<PathBuf> {
     dirs.iter().map(|d| d.join(file)).find(|p| p.is_file())
 }
 
-/// Download a catalog model into `dir`, resuming a partial file. `progress`
-/// gets (downloaded, total) a few times per second.
+/// Download a catalog model and its vision projector into `dir`, resuming
+/// partial files; parts already present (in any of `dirs`) are skipped.
+/// `progress` gets (downloaded, total) over both files a few times per second.
 pub fn download(
     model: &CatalogModel,
     dir: &Path,
+    dirs: &[PathBuf],
     cancel: &AtomicBool,
-    progress: impl FnMut(u64, u64),
+    mut progress: impl FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
-    let url = format!("https://huggingface.co/{}/resolve/main/{}", model.repo, model.file);
-    download_file(&url, model.file, model.size, dir, cancel, progress)
+    let has_model = resolve(dirs, model.file).is_some();
+    let has_vision = vision_for(dirs, model.file).is_some();
+    let total = if has_model { 0 } else { model.size } + if has_vision { 0 } else { model.vision_size };
+    let mut done = 0;
+    let target = match resolve(dirs, model.file) {
+        Some(path) => path,
+        None => {
+            let url = format!("https://huggingface.co/{}/resolve/main/{}", model.repo, model.file);
+            let path = download_file(&url, model.file, model.size, dir, cancel, |d, _| progress(d, total))?;
+            done = model.size;
+            path
+        }
+    };
+    if !has_vision {
+        let url = format!("https://huggingface.co/{}/resolve/main/{}", model.repo, model.vision_path);
+        download_file(&url, model.vision_file, model.vision_size, dir, cancel, |d, _| progress(done + d, total))?;
+    }
+    Ok(target)
 }
 
 /// Download `url` into `dir/file`, resuming a partial `.download` file and
@@ -225,12 +271,15 @@ mod tests {
         fs::write(a.join("gemma-4-E2B-it.Q4_K_M.gguf"), "x").unwrap();
         fs::write(b.join("gemma-4-E2B-it.Q4_K_M.gguf"), "xx").unwrap();
         fs::write(b.join("other.gguf.download"), "x").unwrap();
+        fs::write(b.join("gemma-4-E2B-it.mmproj.Q8_0.gguf"), "x").unwrap();
         let list = installed(&[a.clone(), b.clone()]);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].label, "Gemma 4 E2B");
         assert_eq!(list[0].size, 1);
         assert_eq!(resolve(&[a.clone(), b.clone()], "gemma-4-E2B-it.Q4_K_M.gguf"), Some(a.join("gemma-4-E2B-it.Q4_K_M.gguf")));
-        assert_eq!(resolve(&[a, b], "missing.gguf"), None);
+        assert_eq!(resolve(&[a.clone(), b.clone()], "missing.gguf"), None);
+        // A projector of the wrong size doesn't count as downloaded
+        assert_eq!(vision_for(&[a, b], "gemma-4-E2B-it.Q4_K_M.gguf"), None);
         fs::remove_dir_all(base).unwrap();
     }
 }

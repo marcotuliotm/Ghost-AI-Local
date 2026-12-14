@@ -25,8 +25,6 @@ import {
   type OllamaTagModel,
 } from '../lib/ollama'
 import {
-  LLAMACPP_IMAGE_ERROR,
-  hasImages,
   isLlamaCppModel,
   llamaCppFileName,
   llamaCppSupportsThinking,
@@ -115,10 +113,10 @@ async function builtInModels() {
 function builtInRequest(model: string, messages: OllamaMessage[], think: boolean | undefined) {
   const fileName = llamaCppFileName(model)
   if (!fileName) throw new Error('Unknown built-in model')
-  if (hasImages(messages)) throw new Error(LLAMACPP_IMAGE_ERROR)
+  // Images go to Gemma's vision projector (the Rust side says when it's missing)
   return {
     fileName,
-    messages: messages.map(m => ({ role: m.role, content: m.content })),
+    messages: messages.map(m => ({ role: m.role, content: m.content, ...(m.images?.length ? { images: m.images } : {}) })),
     think: think !== false && llamaCppSupportsThinking(fileName),
   }
 }

@@ -37,7 +37,7 @@ tauri = { version = "2.13", features = ["macos-private-api", "tray-icon", "image
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # llama.cpp compiled from source into the binary (no llama-server, no Ollama)
-llama-cpp-2 = "=0.1.161"
+llama-cpp-2 = { version = "=0.1.161", features = ["mtmd"] }
 # Model downloads from huggingface.co (system certificates, honours HTTPS_PROXY)
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
 dirs = "6"
@@ -61,7 +61,7 @@ hound = "3.5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Apple Silicon GPU
-llama-cpp-2 = { version = "=0.1.161", features = ["metal"] }
+llama-cpp-2 = { version = "=0.1.161", features = ["metal", "mtmd"] }
 # System audio (what Chromium's getDisplayMedia loopback used underneath)
 screencapturekit = { version = "=12.0.2", features = ["macos_14_0"] }
 # The window's frosted-glass material (Electron's vibrancy: 'under-window')

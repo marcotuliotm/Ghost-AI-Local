@@ -17,6 +17,7 @@ use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::model::LlamaModel;
+use llama_cpp_2::mtmd::{MtmdBitmap, MtmdContext, MtmdContextParams, MtmdInputText};
 use llama_cpp_2::sampling::LlamaSampler;
 use llama_cpp_2::token::LlamaToken;
 use serde::Serialize;
@@ -26,6 +27,10 @@ use crate::gemma::{format_prompt, Message, OutputParser, Piece, Utf8Buffer};
 pub const DEFAULT_CONTEXT: u32 = 8192;
 const MIN_CONTEXT: u32 = 2048;
 const BATCH: usize = 512;
+/// Tokens per image (Gemma 4 accepts 70–1120; more = finer detail, slower).
+/// An image is evaluated in one micro-batch, so UBATCH must hold it.
+const IMAGE_MAX_TOKENS: i32 = 560;
+const UBATCH: u32 = 1024;
 pub const IDLE_UNLOAD: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -57,6 +62,8 @@ pub enum Event {
 pub struct ChatRequest {
     pub model_path: PathBuf,
     pub n_ctx: u32,
+    /// The model's vision projector, needed when a message carries images
+    pub vision_path: Option<PathBuf>,
     pub messages: Vec<Message>,
     pub think: bool,
     pub cancel: Arc<AtomicBool>,
@@ -117,7 +124,8 @@ fn run(rx: mpsc::Receiver<ChatRequest>, idle_unload: Duration) {
         let n_ctx = req.n_ctx.max(MIN_CONTEXT).min(model.n_ctx_train().max(MIN_CONTEXT));
         let ctx_params = LlamaContextParams::default()
             .with_n_ctx(NonZeroU32::new(n_ctx))
-            .with_n_batch(BATCH as u32);
+            .with_n_batch(UBATCH)
+            .with_n_ubatch(UBATCH);
         let mut ctx = match model.new_context(&backend, ctx_params) {
             Ok(c) => c,
             Err(e) => {
@@ -129,9 +137,11 @@ fn run(rx: mpsc::Receiver<ChatRequest>, idle_unload: Duration) {
         let mut load_ms = Some(started.elapsed().as_millis() as u64);
         let (path, requested_ctx) = (req.model_path.clone(), req.n_ctx);
         let mut cached: Vec<LlamaToken> = Vec::new();
+        // Vision projector, loaded the first time a request carries images
+        let mut vision: Option<(PathBuf, MtmdContext)> = None;
 
         loop {
-            serve(&model, &mut ctx, n_ctx, &mut cached, &mut req, load_ms.take());
+            serve(&model, &mut ctx, n_ctx, &mut cached, &mut vision, &mut req, load_ms.take());
             match rx.recv_timeout(idle_unload) {
                 // Same model and window: keep it (and its KV cache)
                 Ok(r) if r.model_path == path && r.n_ctx == requested_ctx => req = r,
@@ -147,6 +157,7 @@ fn run(rx: mpsc::Receiver<ChatRequest>, idle_unload: Duration) {
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
+        drop(vision);
         drop(ctx);
         drop(model);
         if next.is_none() {
@@ -160,11 +171,24 @@ fn serve(
     ctx: &mut LlamaContext<'_>,
     n_ctx: u32,
     cached: &mut Vec<LlamaToken>,
+    vision: &mut Option<(PathBuf, MtmdContext)>,
     req: &mut ChatRequest,
     load_ms: Option<u64>,
 ) {
     let mut stats = Stats { load_ms, ..Default::default() };
-    match generate(model, ctx, n_ctx, cached, req, &mut stats) {
+    let has_images = req.messages.iter().any(|m| !m.images.is_empty());
+    let result = if has_images {
+        load_vision(model, vision, req.vision_path.as_ref())
+            .and_then(|mtmd| generate_with_images(model, ctx, n_ctx, mtmd, req, &mut stats))
+            .map(|()| {
+                // Positions after an image don't map to text tokens: start the next request clean
+                ctx.clear_kv_cache();
+                cached.clear();
+            })
+    } else {
+        generate(model, ctx, n_ctx, cached, req, &mut stats)
+    };
+    match result {
         Ok(()) => {
             stats.rss_mb = rss_mb();
             (req.on_event)(Event::Done { stats });
@@ -227,6 +251,91 @@ fn generate(
     }
     stats.prompt_ms = started.elapsed().as_millis() as u64;
     *cached = tokens.clone();
+    let logits_index = batch.n_tokens() - 1;
+    sample_reply(model, ctx, n_ctx, tokens.len(), logits_index, Some(cached), req, stats)
+}
+
+fn load_vision<'v>(
+    model: &LlamaModel,
+    vision: &'v mut Option<(PathBuf, MtmdContext)>,
+    path: Option<&PathBuf>,
+) -> Result<&'v mut MtmdContext, String> {
+    let path = path.ok_or("Image support for this model isn't downloaded yet.")?;
+    if vision.as_ref().map(|(p, _)| p != path).unwrap_or(true) {
+        *vision = None;
+        let params = MtmdContextParams {
+            use_gpu: true,
+            print_timings: false,
+            n_threads: std::thread::available_parallelism().map(|n| n.get() as i32).unwrap_or(4),
+            image_max_tokens: IMAGE_MAX_TOKENS,
+            ..MtmdContextParams::default()
+        };
+        let ctx = MtmdContext::init_from_file(&path.to_string_lossy(), model, &params)
+            .map_err(|e| format!("Could not load image support: {e}"))?;
+        if !ctx.support_vision() {
+            return Err("This model file has no image support.".into());
+        }
+        *vision = Some((path.clone(), ctx));
+    }
+    Ok(&mut vision.as_mut().unwrap().1)
+}
+
+/// A prompt with images: the vision projector turns each image into
+/// embeddings between the text tokens. The KV cache isn't reused.
+fn generate_with_images(
+    model: &LlamaModel,
+    ctx: &mut LlamaContext<'_>,
+    n_ctx: u32,
+    mtmd: &mut MtmdContext,
+    req: &mut ChatRequest,
+    stats: &mut Stats,
+) -> Result<(), String> {
+    let prompt = format_prompt(&req.messages, req.think);
+    let bitmaps = req
+        .messages
+        .iter()
+        .flat_map(|m| &m.images)
+        .map(|img| MtmdBitmap::from_buffer(mtmd, img, false).map_err(|_| "Unsupported image format".to_string()))
+        .collect::<Result<Vec<_>, String>>()?;
+    let refs: Vec<&MtmdBitmap> = bitmaps.iter().collect();
+    let chunks = mtmd
+        .tokenize(MtmdInputText { text: prompt, add_special: true, parse_special: true }, &refs)
+        .map_err(|e| format!("Could not read the image: {e}"))?;
+    let n_prompt = chunks.total_positions().max(0) as usize;
+    if n_prompt + 16 >= n_ctx as usize {
+        return Err(format!("The prompt with the image ({n_prompt} tokens) doesn't fit the {n_ctx} token window."));
+    }
+    stats.prompt_tokens = chunks.total_tokens();
+    stats.cached_tokens = 0;
+    if req.cancel.load(Ordering::Relaxed) {
+        stats.finish = "abort".into();
+        return Ok(());
+    }
+    ctx.clear_kv_cache();
+    let started = Instant::now();
+    let n_past = chunks
+        .eval_chunks(mtmd, ctx, 0, 0, UBATCH as i32, true)
+        .map_err(|e| format!("Image evaluation failed: {e}"))?;
+    stats.prompt_ms = started.elapsed().as_millis() as u64;
+    // eval_chunks leaves the logits of the prompt's last token at the end
+    sample_reply(model, ctx, n_ctx, n_past as usize, -1, None, req, stats)
+}
+
+/// Sample the reply token by token from `pos` on, streaming it as events.
+/// `cached` (text prompts) records the evaluated tokens for KV reuse.
+#[allow(clippy::too_many_arguments)]
+fn sample_reply(
+    model: &LlamaModel,
+    ctx: &mut LlamaContext<'_>,
+    n_ctx: u32,
+    mut pos: usize,
+    mut logits_index: i32,
+    mut cached: Option<&mut Vec<LlamaToken>>,
+    req: &mut ChatRequest,
+    stats: &mut Stats,
+) -> Result<(), String> {
+    let vocab = model.vocab();
+    let mut batch = LlamaBatch::new(1, 1);
 
     // Gemma's recommended sampling
     let mut sampler = LlamaSampler::chain_simple([
@@ -239,8 +348,6 @@ fn generate(
     let started = Instant::now();
     let mut parser = OutputParser::new();
     let mut utf8 = Utf8Buffer::default();
-    let mut pos = tokens.len();
-    let mut logits_index = batch.n_tokens() - 1;
     stats.finish = "stop".into();
     loop {
         if req.cancel.load(Ordering::Relaxed) {
@@ -265,7 +372,9 @@ fn generate(
         batch.clear();
         batch.add(token, pos as i32, &[0], true).map_err(|e| e.to_string())?;
         ctx.decode(&mut batch).map_err(|e| format!("Generation failed: {e}"))?;
-        cached.push(token);
+        if let Some(c) = cached.as_deref_mut() {
+            c.push(token);
+        }
         pos += 1;
         logits_index = 0;
     }
