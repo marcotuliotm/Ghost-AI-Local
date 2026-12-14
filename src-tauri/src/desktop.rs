@@ -176,33 +176,57 @@ pub fn set_compact_mode(window: WebviewWindow, state: State<'_, DesktopState>, e
 
 fn register_shortcuts(app: &AppHandle, accelerators: &HashMap<String, String>) -> Vec<String> {
     let gs = app.global_shortcut();
-    let _ = gs.unregister_all();
+    if let Err(e) = gs.unregister_all() {
+        eprintln!("[shortcuts] unregister failed: {e}");
+    }
     let mut failed = Vec::new();
     for action in ACTIONS {
-        let ok = accelerators
-            .get(action)
-            .and_then(|acc| ghost_ai::geometry::accelerator_for_plugin(acc))
-            .and_then(|acc| Shortcut::from_str(&acc).ok())
-            .map(|shortcut| {
+        let accelerator = accelerators.get(action).cloned().unwrap_or_default();
+        let result = ghost_ai::geometry::accelerator_for_plugin(&accelerator)
+            .ok_or_else(|| "unsupported key".to_string())
+            .and_then(|acc| Shortcut::from_str(&acc).map_err(|e| e.to_string()))
+            .and_then(|shortcut| {
                 gs.on_shortcut(shortcut, move |app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
+                        eprintln!("[shortcuts] {action} pressed");
                         run_action(app, action);
                     }
                 })
-                .is_ok()
-            })
-            .unwrap_or(false);
-        if !ok {
-            failed.push(action.to_string());
+                .map_err(|e| e.to_string())
+            });
+        match result {
+            Ok(()) => eprintln!("[shortcuts] {action} = {accelerator}: registered"),
+            Err(e) => {
+                eprintln!("[shortcuts] {action} = {accelerator}: failed ({e})");
+                failed.push(action.to_string());
+            }
         }
     }
     failed
+}
+
+/// The defaults (src/lib/shortcuts.ts DEFAULT_SHORTCUTS), registered at startup
+/// like Electron does; the renderer replaces them once settings are loaded.
+pub fn register_default_shortcuts(app: &AppHandle) {
+    let defaults: HashMap<String, String> = [
+        ("toggleOverlay", "CommandOrControl+Shift+G"),
+        ("screenshot", "CommandOrControl+Shift+S"),
+        ("cropScreenshot", "CommandOrControl+Shift+X"),
+        ("focusInput", "CommandOrControl+Shift+A"),
+        ("compactMode", "CommandOrControl+Shift+M"),
+    ]
+    .into_iter()
+    .map(|(a, k)| (a.to_string(), k.to_string()))
+    .collect();
+    register_shortcuts(app, &defaults);
+    app.state::<DesktopState>().shortcuts.lock().unwrap().accelerators = defaults;
 }
 
 /// Apply the shortcuts from Settings; reports the ones that failed (invalid,
 /// or a combination another app already owns). Also relabels the tray.
 #[tauri::command]
 pub fn shortcuts_update(app: AppHandle, state: State<'_, DesktopState>, shortcuts: HashMap<String, String>, labels: HashMap<String, String>) -> Value {
+    eprintln!("[shortcuts] update from settings");
     let mut s = state.shortcuts.lock().unwrap();
     s.accelerators = shortcuts;
     s.labels = labels;

@@ -529,6 +529,7 @@ fn main() {
                 desktop::apply_overlay_level(&window);
             }
             desktop::create_tray(app.handle())?;
+            desktop::register_default_shortcuts(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
