@@ -5,6 +5,7 @@ use std::process::Command;
 fn main() {
     build_whisper();
     link_swift_runtime();
+    link_compiler_rt();
     tauri_build::build()
 }
 
@@ -34,6 +35,31 @@ fn link_swift_runtime() {
         } else {
             println!("cargo:warning=Swift libraries not found at {}", dir.display());
         }
+    }
+}
+
+/// llama.cpp's Metal code checks the macOS version at run time
+/// (`@available`), which compiles to calls to `__isPlatformVersionAtLeast`
+/// in clang's runtime library (libclang_rt.osx.a). rustc links with
+/// `-nodefaultlibs`, so clang doesn't add that library by itself and the
+/// release link fails with "Undefined symbols: ___isPlatformVersionAtLeast".
+/// Ask clang where its runtime is and link it.
+fn link_compiler_rt() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        return;
+    }
+    let Ok(out) = Command::new("xcrun").args(["--sdk", "macosx", "clang", "--print-resource-dir"]).output() else {
+        return;
+    };
+    if !out.status.success() {
+        println!("cargo:warning=clang --print-resource-dir failed: run xcode-select --install");
+        return;
+    }
+    let lib = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()).join("lib/darwin/libclang_rt.osx.a");
+    if lib.is_file() {
+        println!("cargo:rustc-link-arg={}", lib.display());
+    } else {
+        println!("cargo:warning=clang runtime not found at {}", lib.display());
     }
 }
 
