@@ -12,7 +12,7 @@ interface NativeAudioGraphOptions {
   language: string
 }
 
-// The level meter shows RMS like the Electron analyser's 0-1 average
+// The level meter shows RMS on the 0-1 scale the Web Audio analyser used
 export function levelFromRms(rms: number): number {
   return Math.min(1, Math.sqrt(Math.max(0, rms)) * 2)
 }

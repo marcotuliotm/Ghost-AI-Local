@@ -434,7 +434,7 @@ export function Overlay({
                 Ghost AI - Local Anonymous Assistant
               </p>
               <p className="text-callout text-ghost-text-muted opacity-60 mb-3">
-                Everything runs locally via Ollama. No data leaves your machine.
+                Everything runs on this machine. No data leaves it.
               </p>
               {!isConnected && (
                 <div className="bg-ghost-error/20 text-ghost-error rounded-lg px-3 py-2 text-callout">

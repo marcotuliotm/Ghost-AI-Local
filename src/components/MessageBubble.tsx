@@ -27,8 +27,8 @@ export function MessageBubble({ message, onSaveNotes }: MessageBubbleProps) {
   const handleCopy = useCallback(async () => {
     if (!message.content) return
     try {
-      // Prefer Electron's native clipboard (web clipboard perms are restricted
-      // by the app's permission handler); fall back to the web API in a browser.
+      // Prefer the native clipboard (the WebView's clipboard API may need a
+      // permission); fall back to the web API in a browser.
       if (window.ghostAPI?.copyText) {
         await window.ghostAPI.copyText(message.content)
       } else {

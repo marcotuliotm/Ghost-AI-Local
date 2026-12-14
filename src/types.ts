@@ -42,7 +42,7 @@ export interface GhostAPI {
   ollamaStatus: (baseUrl: string) => Promise<{ connected: boolean; ollamaConnected?: boolean; models: OllamaModel[]; embeddingModels?: string[]; error?: string }>
 
   // Built-in engine (llama.cpp): downloaded GGUFs and downloads in progress
-  llamaCppList: () => Promise<{ installed: LlamaCppInstalledModel[]; downloads: LlamaCppDownloadProgress[]; engineAvailable?: boolean; imageSupport?: boolean }>
+  llamaCppList: () => Promise<{ installed: LlamaCppInstalledModel[]; downloads: LlamaCppDownloadProgress[]; imageSupport?: boolean }>
   // Download a catalog model from huggingface.co (resolves when it ends)
   llamaCppDownload: (id: string) => Promise<{ success: boolean; fileName?: string; error?: string; canceled?: boolean }>
   // Stop a download; the partial file is kept and the next download resumes
@@ -60,7 +60,7 @@ export interface GhostAPI {
   sessionsGet: (id: string) => Promise<{ session: Session | null }>
   sessionsDelete: (id: string) => Promise<{ success: boolean }>
   sessionsDeleteAll: () => Promise<{ success: boolean }>
-  // Tauri only: sessions saved by the Electron app (encrypted with its key)
+  // Sessions saved by the old Electron version (encrypted with its key)
   sessionsLegacy?: {
     count: () => Promise<number>
     // keyFound: the Electron version's key was read from the Keychain
@@ -126,7 +126,7 @@ export interface GhostAPI {
   saveConversation: (payload: { content: string; suggestedName: string; format?: SaveFormat; title?: string }) =>
     Promise<{ success: boolean; canceled?: boolean; path?: string; error?: string }>
 
-  // Settings persistence (electron-store). `settings` is the raw stored object
+  // Settings persistence (<app data>/settings.json). `settings` is the raw stored object
   // (null on first run); the renderer merges it with DEFAULT_SETTINGS.
   settingsLoad: () => Promise<{ settings: unknown }>
   settingsSave: (settings: Settings) => Promise<{ success: boolean; error?: string }>
@@ -142,9 +142,9 @@ export interface GhostAPI {
   onOverlayVisibility: (callback: (visible: boolean) => void) => () => void
   onToggleCompact: (callback: () => void) => () => void // compact-mode shortcut / tray
 
-  // Tauri only: capture, segmenting and Whisper run in the app process and
-  // phrases arrive already transcribed (see useNativeAudioGraph). Absent on
-  // Electron, where the page captures audio itself.
+  // Capture, segmenting and Whisper run in the app process and phrases arrive
+  // already transcribed (see useNativeAudioGraph). Optional so a ghostAPI
+  // without it (tests) uses the Web Audio path.
   nativeAudio?: NativeAudioAPI
 }
 

@@ -3,7 +3,6 @@ import { useLlamaCpp } from '../hooks/useLlamaCpp'
 import {
   catalogModelForFile,
   formatBytes,
-  LLAMA_SERVER_MISSING,
   LLAMACPP_CATALOG,
   llamaCppModelName,
   type LlamaCppCatalogModel,
@@ -23,11 +22,11 @@ interface BuiltInModelsProps {
 const BUTTON_CLASS = 'px-2 py-0.5 rounded-full text-callout bg-ghost-fill text-ghost-text hover:bg-ghost-fill-strong transition-colors disabled:opacity-40'
 
 /**
- * Gemma 4 models for the built-in engine (llama.cpp's llama-server, bundled): download
+ * Gemma 4 models for the built-in engine (llama.cpp, compiled into the app): download
  * from huggingface.co, cancel/resume, use, delete. No Ollama needed.
  */
 export function BuiltInModels({ selectedModel, onUse, onChange, compact }: BuiltInModelsProps) {
-  const { installed, downloads, errors, engineAvailable, imageSupport, download, cancel, remove } = useLlamaCpp(onChange)
+  const { installed, downloads, errors, imageSupport, download, cancel, remove } = useLlamaCpp(onChange)
   // Delete asks for a second click
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
@@ -68,7 +67,6 @@ export function BuiltInModels({ selectedModel, onUse, onChange, compact }: Built
 
   return (
     <div className="space-y-2" data-testid="builtin-models">
-      {!engineAvailable && <p className="text-callout text-ghost-warning" role="status">{LLAMA_SERVER_MISSING}</p>}
       {LLAMACPP_CATALOG.map(model => {
         const file = installedByFile.get(model.fileName)
         const progress = downloads[model.id]

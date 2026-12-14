@@ -80,9 +80,10 @@ function speakerChipClass(label: string): string {
  * (You / A / B / C) → labeled transcript. useAutoSend and the Questions mode
  * send excerpts to the parent for reply suggestions.
  */
-// Tauri captures and transcribes in the app process (window.ghostAPI.nativeAudio);
-// Electron uses the Web Audio graph + Whisper over IPC. The API never changes at
-// runtime, so the same hook runs on every render.
+// The app captures and transcribes in Rust (window.ghostAPI.nativeAudio). The
+// Web Audio graph + whisperTranscribe path remains for a ghostAPI without
+// nativeAudio (the tests' mock). The API never changes at runtime, so the same
+// hook runs on every render.
 function useCaptureGraph(opts: Parameters<typeof useNativeAudioGraph>[1]) {
   const native = window.ghostAPI?.nativeAudio
   // eslint-disable-next-line react-hooks/rules-of-hooks

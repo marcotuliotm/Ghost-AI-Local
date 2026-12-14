@@ -36,9 +36,8 @@ interface PickedFile {
 const EMBED_BATCH = 16
 
 /**
- * Documents for retrieval on Tauri: the same behaviour as
- * electron/documents.ts (chunking, optional embeddings, hybrid ranking, all
- * documents in full when they fit), with file reading — PDF text included —
+ * Documents for retrieval (chunking, optional embeddings, hybrid ranking, all
+ * documents in full when they fit, see src/lib/rag.ts), with file reading — PDF text included —
  * and the index file (`<data>/documents/index.json`) in Rust.
  */
 export class TauriDocumentStore {
@@ -164,7 +163,7 @@ export class TauriDocumentStore {
     return this.docs.some(d => d.enabled)
   }
 
-  /** See DocumentStore.search in electron/documents.ts */
+  /** Excerpts of the enabled documents for a query: all of them when they fit `maxTokens`, else the best ranked */
   async search(query: string, embed: Embedder, embeddingModel: string | null, k = TOP_K, maxTokens = 0): Promise<RetrievedChunk[]> {
     await this.load()
     const enabled = this.docs.filter(d => d.enabled)

@@ -4,10 +4,10 @@
   "version": "0.1.0",
   "identifier": "com.ghost-ai.app",
   "build": {
-    "beforeDevCommand": "npm run tauri:renderer",
+    "beforeDevCommand": "npm run renderer",
     "devUrl": "http://127.0.0.1:5174",
-    "beforeBuildCommand": "npm run tauri:renderer:build",
-    "frontendDist": "../dist-tauri"
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
   },
   "app": {
     "macOSPrivateApi": true,

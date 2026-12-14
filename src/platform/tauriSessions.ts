@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { isValidSessionId, sanitizeSession, searchSessions, type Session, type SessionSummary } from '../lib/sessions'
 
 /**
- * Session history on Tauri: the same rules as electron/sessions.ts
+ * Session history
  * (sanitized on save and load, UUID ids, sessions deleted this run aren't
  * saved again), with the encrypted files in Rust (src-tauri/src/vault.rs:
  * AES-256-GCM, key in the macOS Keychain). Without a key store nothing is saved.
@@ -68,7 +68,7 @@ export class TauriSessionStore {
     await invoke('sessions_remove', { id })
   }
 
-  // Sessions the Electron app saved that can be imported (no Keychain access yet)
+  // Sessions the old Electron version saved that can be imported (no Keychain access yet)
   async legacyCount(): Promise<number> {
     try {
       return (await invoke<{ count: number }>('sessions_legacy_scan')).count
@@ -78,7 +78,7 @@ export class TauriSessionStore {
   }
 
   /**
-   * Import the Electron app's sessions: Rust decrypts them (macOS asks once
+   * Import the old Electron version's sessions: Rust decrypts them (macOS asks once
    * for its Keychain item), and each goes through the same sanitizing as any
    * save. Sessions already here are kept as they are. Imported ids are
    * remembered, so deleting one here doesn't bring it back on the next import.

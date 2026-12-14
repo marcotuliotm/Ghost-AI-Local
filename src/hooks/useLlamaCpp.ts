@@ -11,8 +11,6 @@ export function useLlamaCpp(onChange?: () => void) {
   const [installed, setInstalled] = useState<LlamaCppInstalledModel[]>([])
   const [downloads, setDownloads] = useState<Record<string, LlamaCppDownloadProgress>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
-  // Whether llama-server was found (packaged builds always bundle it)
-  const [engineAvailable, setEngineAvailable] = useState(true)
   // Whether the engine reads images (Tauri version, with each model's vision projector)
   const [imageSupport, setImageSupport] = useState(false)
 
@@ -20,7 +18,6 @@ export function useLlamaCpp(onChange?: () => void) {
     try {
       const res = await window.ghostAPI.llamaCppList()
       setInstalled(res?.installed ?? [])
-      setEngineAvailable(res?.engineAvailable !== false)
       setImageSupport(res?.imageSupport === true)
       // Downloads started before this view opened (e.g. from onboarding)
       setDownloads(prev => {
@@ -72,5 +69,5 @@ export function useLlamaCpp(onChange?: () => void) {
     onChange?.()
   }, [refresh, onChange])
 
-  return { installed, downloads, errors, engineAvailable, imageSupport, download, cancel, remove, refresh }
+  return { installed, downloads, errors, imageSupport, download, cancel, remove, refresh }
 }

@@ -189,7 +189,7 @@ fn builtin_list(state: State<'_, AppState>) -> Value {
         .iter()
         .map(|(id, (_, d, t))| json!({ "id": id, "downloaded": d, "total": t }))
         .collect();
-    json!({ "installed": installed, "downloads": downloads, "engineAvailable": true, "imageSupport": true })
+    json!({ "installed": installed, "downloads": downloads, "imageSupport": true })
 }
 
 /// Resolves when the download ends; progress arrives as `llamacpp-progress`

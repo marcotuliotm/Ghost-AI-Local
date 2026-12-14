@@ -1,8 +1,7 @@
 // Desktop integration: the overlay window (visibility, opacity, compact mode,
 // level), global shortcuts, the menu-bar tray, screenshots (full and crop)
-// and the macOS permissions the onboarding checks. Ports of the matching
-// parts of electron/main.ts; the renderer reaches them through
-// src/platform/tauri.ts.
+// and the macOS permissions the onboarding checks. The renderer reaches them
+// through src/platform/tauri.ts.
 
 use std::collections::HashMap;
 use std::str::FromStr;
@@ -96,7 +95,7 @@ pub fn hide_overlay(app: &AppHandle) {
     }
 }
 
-/// What a global shortcut or tray item does (runShortcutAction in electron/main.ts)
+/// What a global shortcut or tray item does
 pub fn run_action(app: &AppHandle, action: &str) {
     match action {
         "toggleOverlay" => toggle_overlay(app),
@@ -188,14 +187,13 @@ fn register_shortcuts(app: &AppHandle, accelerators: &HashMap<String, String>) -
             .and_then(|shortcut| {
                 gs.on_shortcut(shortcut, move |app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
-                        eprintln!("[shortcuts] {action} pressed");
                         run_action(app, action);
                     }
                 })
                 .map_err(|e| e.to_string())
             });
         match result {
-            Ok(()) => eprintln!("[shortcuts] {action} = {accelerator}: registered"),
+            Ok(()) => {}
             Err(e) => {
                 eprintln!("[shortcuts] {action} = {accelerator}: failed ({e})");
                 failed.push(action.to_string());
@@ -226,7 +224,6 @@ pub fn register_default_shortcuts(app: &AppHandle) {
 /// or a combination another app already owns). Also relabels the tray.
 #[tauri::command]
 pub fn shortcuts_update(app: AppHandle, state: State<'_, DesktopState>, shortcuts: HashMap<String, String>, labels: HashMap<String, String>) -> Value {
-    eprintln!("[shortcuts] update from settings");
     let mut s = state.shortcuts.lock().unwrap();
     s.accelerators = shortcuts;
     s.labels = labels;
@@ -338,7 +335,7 @@ async fn crop_screenshot(app: &AppHandle) -> Option<String> {
         }
         *crop = Some(CropSession { shot, done: tx });
     }
-    // The page is the React app; src/main.tauri.tsx renders the crop view in
+    // The page is the React app; src/main.tsx renders the crop view in
     // the window labeled "crop".
     let built = WebviewWindowBuilder::new(app, "crop", WebviewUrl::App("index.html".into()))
         .title("Ghost AI crop")

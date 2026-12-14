@@ -1,21 +1,21 @@
-// Whisper model / language options shared by the renderer (Settings UI) and the
-// main process (which validates requests and builds the pipeline options).
-// Pure module: no Electron or DOM imports.
+// Whisper model / language options for the UI. The ids match the Rust
+// catalog (src-tauri/src/whisper.rs), which maps each to a whisper.cpp ggml
+// file. Pure module: no DOM imports.
 
 export interface WhisperModelOption {
   id: string
   label: string
-  // Approximate first-run download (fp32 encoder + merged decoder ONNX files)
+  // First-run download (the whisper.cpp ggml file)
   sizeMB: number
 }
 
 export const WHISPER_MODELS: WhisperModelOption[] = [
-  { id: 'onnx-community/whisper-tiny', label: 'Tiny (multilingual)', sizeMB: 150 },
-  { id: 'onnx-community/whisper-tiny.en', label: 'Tiny (English only)', sizeMB: 150 },
-  { id: 'onnx-community/whisper-base', label: 'Base (multilingual)', sizeMB: 290 },
-  { id: 'onnx-community/whisper-base.en', label: 'Base (English only)', sizeMB: 290 },
-  { id: 'onnx-community/whisper-small', label: 'Small (multilingual)', sizeMB: 970 },
-  { id: 'onnx-community/whisper-small.en', label: 'Small (English only)', sizeMB: 970 },
+  { id: 'onnx-community/whisper-tiny', label: 'Tiny (multilingual)', sizeMB: 78 },
+  { id: 'onnx-community/whisper-tiny.en', label: 'Tiny (English only)', sizeMB: 78 },
+  { id: 'onnx-community/whisper-base', label: 'Base (multilingual)', sizeMB: 148 },
+  { id: 'onnx-community/whisper-base.en', label: 'Base (English only)', sizeMB: 148 },
+  { id: 'onnx-community/whisper-small', label: 'Small (multilingual)', sizeMB: 488 },
+  { id: 'onnx-community/whisper-small.en', label: 'Small (English only)', sizeMB: 488 },
 ]
 
 export const DEFAULT_WHISPER_MODEL = 'onnx-community/whisper-base'

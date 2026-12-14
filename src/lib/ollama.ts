@@ -1,5 +1,5 @@
 // Ollama helpers shared by the renderer and the main process (which enforces
-// them on every request). Pure module: no Electron or DOM imports.
+// them on every request). Pure module: no DOM imports.
 
 export const REMOTE_OLLAMA_ERROR =
   'Only a local Ollama is allowed (localhost, 127.0.0.1 or ::1). Remote hosts are blocked so no data leaves this machine.'

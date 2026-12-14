@@ -1,13 +1,10 @@
-// window.ghostAPI on Tauri: the same interface the Electron preload exposes,
-// implemented over the Rust commands in src-tauri/src/main.rs. Loaded before
-// the app by src/main.tauri.tsx; the components don't know which shell runs.
+// window.ghostAPI: the interface the UI talks to (src/types.ts), implemented
+// over the Rust commands in src-tauri/src (main.rs, desktop.rs). Installed
+// before the app renders by src/main.tsx.
 //
-// Ollama's protocol stays here in TypeScript (src/lib/ollama.ts, as in the
-// Electron main process); the Rust side only performs the HTTP, and only to a
-// local URL. Gemma 4 (built-in) and Whisper run in the Rust process.
-//
-// Not ported yet: documents, session history and speaker separation. They
-// answer "not available" so the UI keeps working.
+// Ollama's protocol stays here in TypeScript (src/lib/ollama.ts); the Rust
+// side only performs the HTTP, and only to a local URL. Gemma 4 (built-in),
+// Whisper and the speaker model run in the Rust process.
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
