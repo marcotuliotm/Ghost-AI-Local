@@ -13,17 +13,23 @@ Electron app (`src/`), with a Rust backend in place of `electron/`:
 
 The Electron app keeps working on `main` until this one has everything.
 
-## Status (stage 1)
+## Status (stage 2)
 
 | Works | Not ported yet (shows "Not available in the Tauri version yet.") |
 |---|---|
 | Chat with the built-in Gemma 4 (streaming, reasoning, Stop, queue) | Speaker separation A/B/C (system audio is labeled "Other") |
 | Chat with a local Ollama (status, models, streaming, cloud models refused) | Documents (retrieval) |
 | Built-in model catalog: download / resume / cancel / delete | Session history |
-| Listening: Mic / System / Both, Whisper model + language, live interval | Screenshots and crop |
-| Echo filter (Both), Questions, Auto, renaming speakers, notes, presets | Global shortcuts, tray, compact mode, opacity |
-| Settings (`settings.json`; reads the Electron app's on first run) | Onboarding permission checks (macOS asks when capture starts) |
-| Save .txt / .md (native dialog), copy | Auto-restart of a dropped system-audio stream |
+| Listening: Mic / System / Both, Whisper model + language, live interval | Auto-restart of a dropped system-audio stream |
+| Echo filter (Both), Questions, Auto, renaming speakers, notes, presets | |
+| Settings (`settings.json`; reads the Electron app's on first run) | |
+| Save .txt / .md (native dialog), copy | |
+| Global shortcuts (configurable, "in use by another app", suspended while recording one) | |
+| Menu-bar tray (shortcut labels, Show/Hide, Screenshot, Crop, Compact, Settings, Quit) | |
+| Screenshots of the display under the pointer and crop (ScreenCaptureKit, **macOS 14+**), Ghost AI's own windows left out | |
+| Compact mode (card at the window's top-right, traffic lights hidden), opacity, click-through | |
+| Overlay level above full-screen apps on every Space; no Dock icon in the packaged app | |
+| Onboarding permission checks (Screen Recording, microphone) and privacy panes | |
 
 ## Run it (macOS)
 
@@ -72,6 +78,10 @@ with that entry into `dist-tauri/`.
 | `src/platform/tauri.ts` | `GhostAPI` over Tauri commands and events. Ollama logic (local-URL check, cloud filter, stream parsing) stays in TypeScript; the built-in engine and audio go to Rust; unported features return an error |
 | `src/hooks/useNativeAudioGraph.ts` | Same shape as `useAudioGraph`, driven by `nativeAudio` events: segments arrive already transcribed and go through AudioCapture's usual queue (echo filter, Questions, Auto) |
 | `src-tauri/src/main.rs` | Commands: settings, `local_http` / `local_http_stream` (Ollama), built-in models + `builtin_chat`, `whisper_load`, `audio_start` / `audio_stop`, save dialog, clipboard, window actions |
+| `src-tauri/src/desktop.rs` | Window (visibility, opacity, compact mode, level), global shortcuts, tray, screenshots + the crop window, permissions |
+| `src-tauri/src/macos.rs` | NSWindow calls Tauri has no API for, pointer location, Screen Recording / microphone permission, ScreenCaptureKit screenshot |
+| `src-tauri/src/screen.rs` / `geometry.rs` | Screenshot encoding (downscale, JPEG preview, native-resolution crop); compact bounds and accelerator translation |
+| `src/platform/CropOverlay.tsx` | The crop selection page: the same app page renders it in the window labeled "crop" |
 | `src-tauri/src/http.rs` | HTTP to localhost only (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`), no redirects, no proxy |
 | `src-tauri/src/engine.rs` / `gemma.rs` | In-process Gemma 4: one thread owns the model, prompt-prefix reuse, sampling, stop, idle unload; prompt format and reasoning parser |
 | `src-tauri/src/models.rs` | Gemma catalog, model folders, resumable huggingface.co downloads |

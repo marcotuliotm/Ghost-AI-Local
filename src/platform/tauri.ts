@@ -6,14 +6,14 @@
 // Electron main process); the Rust side only performs the HTTP, and only to a
 // local URL. Gemma 4 (built-in) and Whisper run in the Rust process.
 //
-// Not ported yet (stage 1): documents, session history, screenshots, speaker
-// separation, global shortcuts, tray, compact mode, window opacity. They
+// Not ported yet: documents, session history and speaker separation. They
 // answer "not available" so the UI keeps working.
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { GhostAPI, NativeAudioEvent, OllamaMessage, StreamChunk, StreamResult } from '../types'
+import { SHORTCUT_ACTIONS, formatAccelerator, isMacPlatform, isValidAccelerator, type ShortcutAction, type Shortcuts } from '../lib/shortcuts'
 import {
   CLOUD_MODEL_ERROR,
   REMOTE_OLLAMA_ERROR,
@@ -136,6 +136,32 @@ function installWindowDragging() {
 }
 
 const noUnsubscribe = () => () => {}
+
+// Shortcut, tray and screenshot events from the Rust side (src-tauri/src/desktop.rs)
+const screenshotCaptured = channel<string>('screenshot-captured')
+const focusInput = channel<null>('focus-input')
+const openSettings = channel<null>('open-settings')
+const overlayVisibility = channel<boolean>('overlay-visibility')
+const toggleCompact = channel<null>('toggle-compact')
+
+// Invalid accelerators fail here (as in Electron's registerShortcuts); the rest
+// go to Rust with the labels the tray menu shows
+async function updateShortcuts(shortcuts: Shortcuts): Promise<{ failed: ShortcutAction[] }> {
+  const valid: Partial<Shortcuts> = {}
+  const labels: Partial<Record<ShortcutAction, string>> = {}
+  const invalid: ShortcutAction[] = []
+  for (const { id } of SHORTCUT_ACTIONS) {
+    const acc = shortcuts[id]
+    if (isValidAccelerator(acc)) {
+      valid[id] = acc
+      labels[id] = formatAccelerator(acc, isMacPlatform())
+    } else {
+      invalid.push(id)
+    }
+  }
+  const res = await invoke<{ failed: ShortcutAction[] }>('shortcuts_update', { shortcuts: valid, labels })
+  return { failed: [...new Set([...invalid, ...res.failed])] }
+}
 
 export const tauriGhostAPI: GhostAPI = {
   async ollamaChat(payload) {
@@ -270,28 +296,27 @@ export const tauriGhostAPI: GhostAPI = {
   docsReindex: async () => ({ reindexed: 0, error: NOT_AVAILABLE }),
   docsSearch: async () => ({ chunks: [] }),
 
-  // Screenshots: not ported yet
-  captureScreenshot: async () => null,
-  captureScreenshotCrop: async () => null,
+  // The display under the pointer (ScreenCaptureKit, macOS 14+), without Ghost AI's windows
+  captureScreenshot: () => invoke<string | null>('screenshot_capture'),
+  captureScreenshotCrop: () => invoke<string | null>('screenshot_crop'),
 
   minimizeWindow: () => { void invoke('window_action', { action: { action: 'minimize' } }) },
   closeWindow: () => { void invoke('window_action', { action: { action: 'close' } }) },
   setIgnoreMouse: ignore => { void invoke('window_action', { action: { action: 'ignoreMouse', value: ignore } }) },
-  moveWindow: () => {},
-  resizeWindow: () => {},
-  setOpacity: () => {},
+  moveWindow: (x, y) => { void invoke('window_action', { action: { action: 'move', x, y } }) },
+  resizeWindow: (width, height) => { void invoke('window_action', { action: { action: 'resize', width, height } }) },
+  setOpacity: opacity => { void invoke('set_opacity', { opacity }) },
   setContentProtection: enabled => { void invoke('window_action', { action: { action: 'contentProtection', value: enabled } }) },
-  setCompactMode: () => {},
+  setCompactMode: enabled => { void invoke('set_compact_mode', { enabled }) },
 
-  // The native capture asks macOS for permission when it starts
-  getScreenPermission: async () => ({ status: 'unknown' }),
-  openPrivacySettings: async () => ({ opened: false }),
+  getScreenPermission: () => invoke('permission_status', { kind: 'screen' }),
+  openPrivacySettings: kind => invoke('open_privacy_settings', { kind }),
 
-  shortcutsUpdate: async () => ({ failed: [] }),
-  suspendShortcuts: () => {},
+  shortcutsUpdate: updateShortcuts,
+  suspendShortcuts: suspend => { void invoke('shortcuts_suspend', { suspend }) },
 
-  requestMicPermission: async () => ({ granted: true }),
-  getMicStatus: async () => ({ status: 'unknown' }),
+  requestMicPermission: () => invoke('request_mic_permission'),
+  getMicStatus: () => invoke('permission_status', { kind: 'microphone' }),
 
   whisperLoad: async model => {
     await whisperProgress.whenListening()
@@ -324,12 +349,12 @@ export const tauriGhostAPI: GhostAPI = {
     chunkSubscribers.add(cb)
     return () => { chunkSubscribers.delete(cb) }
   },
-  // Shortcuts and tray: not ported yet
-  onScreenshotCaptured: noUnsubscribe,
-  onFocusInput: noUnsubscribe,
-  onOpenSettings: noUnsubscribe,
-  onOverlayVisibility: noUnsubscribe,
-  onToggleCompact: noUnsubscribe,
+  // Global shortcuts and the tray
+  onScreenshotCaptured: cb => screenshotCaptured.subscribe(cb),
+  onFocusInput: cb => focusInput.subscribe(() => cb()),
+  onOpenSettings: cb => openSettings.subscribe(() => cb()),
+  onOverlayVisibility: cb => overlayVisibility.subscribe(cb),
+  onToggleCompact: cb => toggleCompact.subscribe(() => cb()),
 
   // Capture + Whisper in the app process (see useNativeAudioGraph)
   nativeAudio: {

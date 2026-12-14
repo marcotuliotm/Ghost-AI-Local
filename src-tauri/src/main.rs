@@ -13,6 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod desktop;
+
 use ghost_ai::capture::{Capture, Source};
 use ghost_ai::engine::{rss_mb, ChatRequest, Engine, Event, DEFAULT_CONTEXT, IDLE_UNLOAD};
 use ghost_ai::gemma::Message;
@@ -464,18 +466,25 @@ enum WindowAction {
     Close,
     IgnoreMouse { value: bool },
     ContentProtection { value: bool },
+    Move { x: f64, y: f64 },
+    Resize { width: f64, height: f64 },
 }
 
 #[tauri::command]
 fn window_action(app: AppHandle, window: WebviewWindow, action: WindowAction) {
     let _ = match action {
-        WindowAction::Minimize => window.hide(),
+        WindowAction::Minimize => {
+            desktop::hide_overlay(&app);
+            Ok(())
+        }
         WindowAction::Close => {
             app.exit(0);
             Ok(())
         }
         WindowAction::IgnoreMouse { value } => window.set_ignore_cursor_events(value),
         WindowAction::ContentProtection { value } => window.set_content_protected(value),
+        WindowAction::Move { x, y } => window.set_position(tauri::LogicalPosition::new(x, y)),
+        WindowAction::Resize { width, height } => window.set_size(tauri::LogicalSize::new(width, height)),
     };
 }
 
@@ -492,6 +501,8 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(desktop::DesktopState::default())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
@@ -509,6 +520,15 @@ fn main() {
                 use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial, NSVisualEffectState};
                 let _ = apply_vibrancy(&window, NSVisualEffectMaterial::UnderWindowBackground, Some(NSVisualEffectState::Active), None);
             }
+            // No Dock icon in the packaged app (Electron hides it in production too)
+            #[cfg(target_os = "macos")]
+            if !tauri::is_dev() {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                desktop::apply_overlay_level(&window);
+            }
+            desktop::create_tray(app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -529,7 +549,18 @@ fn main() {
             save_text_file,
             copy_text,
             window_action,
-            app_info
+            app_info,
+            desktop::set_opacity,
+            desktop::set_compact_mode,
+            desktop::shortcuts_update,
+            desktop::shortcuts_suspend,
+            desktop::screenshot_capture,
+            desktop::screenshot_crop,
+            desktop::crop_preview,
+            desktop::crop_finish,
+            desktop::permission_status,
+            desktop::request_mic_permission,
+            desktop::open_privacy_settings
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ghost AI");

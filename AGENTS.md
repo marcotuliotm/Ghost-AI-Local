@@ -237,7 +237,7 @@ interface ChatMessage {
 
 ## Tauri version (migration in progress)
 
-`src-tauri/` is a Tauri 2 (Rust) backend for the same React UI; see `src-tauri/README.md`. `src/main.tauri.tsx` installs `window.ghostAPI` from `src/platform/tauri.ts` (adapter over Tauri commands/events) before rendering; `vite.tauri.config.mts` builds it into `dist-tauri/`. Gemma 4 (llama.cpp) and Whisper (whisper.cpp, compiled against llama.cpp's ggml) run **in the app process** — possible because Tauri doesn't use Chromium's allocator. Ollama logic stays in TypeScript and goes through `local_http` / `local_http_stream`, which only reach localhost. Audio: Rust captures (ScreenCaptureKit / `cpal`), segments and transcribes; `GhostAPI.nativeAudio` (optional, Tauri only) streams finished phrases, `AudioCapture` picks `useNativeAudioGraph` when it exists and `processSegment` skips Whisper for segments that carry `text`. Not ported yet (adapter returns "Not available in the Tauri version yet."): speaker embeddings, documents, sessions, screenshots, shortcuts, tray, compact mode, opacity. Keep the Electron path working: new `GhostAPI` methods need an implementation (or a stub) in `src/platform/tauri.ts` too.
+`src-tauri/` is a Tauri 2 (Rust) backend for the same React UI; see `src-tauri/README.md`. `src/main.tauri.tsx` installs `window.ghostAPI` from `src/platform/tauri.ts` (adapter over Tauri commands/events) before rendering; `vite.tauri.config.mts` builds it into `dist-tauri/`. Gemma 4 (llama.cpp) and Whisper (whisper.cpp, compiled against llama.cpp's ggml) run **in the app process** — possible because Tauri doesn't use Chromium's allocator. Ollama logic stays in TypeScript and goes through `local_http` / `local_http_stream`, which only reach localhost. Audio: Rust captures (ScreenCaptureKit / `cpal`), segments and transcribes; `GhostAPI.nativeAudio` (optional, Tauri only) streams finished phrases, `AudioCapture` picks `useNativeAudioGraph` when it exists and `processSegment` skips Whisper for segments that carry `text`. Window, shortcuts, tray, screenshots (ScreenCaptureKit, macOS 14+; the crop overlay is the same page rendered in a second window labeled `crop`, see `src/platform/CropOverlay.tsx`) and permissions live in `src-tauri/src/desktop.rs` + `macos.rs`. Not ported yet (adapter returns "Not available in the Tauri version yet."): speaker embeddings, documents, sessions. Keep the Electron path working: new `GhostAPI` methods need an implementation (or a stub) in `src/platform/tauri.ts` too.
 
 ## Critical Technical Decisions
 
@@ -450,7 +450,7 @@ Defaults (all configurable in Settings > Shortcuts; see "Configurable global sho
 
 ## Testing
 
-The project has a Vitest test suite (`npm test`). Currently **593 tests** across 47 test files under `src/__tests__/`.
+The project has a Vitest test suite (`npm test`). Currently **600 tests** across 48 test files under `src/__tests__/`.
 
 ### Running tests
 

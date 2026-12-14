@@ -31,7 +31,7 @@ tauri-build = { version = "2.8", features = [] }
 cc = "1"
 
 [dependencies]
-tauri = { version = "2.13", features = [] }
+tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # llama.cpp compiled from source into the binary (no llama-server, no Ollama)
@@ -44,6 +44,11 @@ memory-stats = "1"
 tauri-plugin-dialog = "2.9"
 tauri-plugin-clipboard-manager = "2.5"
 url = "2"
+# Global shortcuts (Electron's globalShortcut)
+tauri-plugin-global-shortcut = "2.4"
+# Screenshots: downscale, crop and encode
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+base64 = "0.22"
 # Direct dependency only to receive its ggml location (DEP_LLAMA_GGML_CMAKE_DIR):
 # build.rs compiles whisper.cpp against that ggml (see build.rs)
 llama-cpp-sys-2 = "=0.1.161"
@@ -56,9 +61,14 @@ hound = "3.5"
 # Apple Silicon GPU
 llama-cpp-2 = { version = "=0.1.161", features = ["metal"] }
 # System audio (what Chromium's getDisplayMedia loopback used underneath)
-screencapturekit = "=12.0.2"
+screencapturekit = { version = "=12.0.2", features = ["macos_14_0"] }
 # The window's frosted-glass material (Electron's vibrancy: 'under-window')
 window-vibrancy = "0.8"
+# NSWindow calls Tauri has no API for (opacity, level, traffic lights) and
+# AVCaptureDevice's microphone permission
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+block2 = "0.6"
 
 # llama.cpp must be optimized even in `cargo run`/`tauri dev` (a Debug build of
 # it is ~20x slower). The cmake crate builds Release for opt-level 3 without debug.
