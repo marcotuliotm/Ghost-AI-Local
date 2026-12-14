@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Prototype: Ghost AI's chat in Tauri, with Gemma 4 running in-process (llama.cpp linked into the app)"
 edition = "2021"
 publish = false
+# `cargo run` opens the app; the benchmark is `cargo run --bin bench`
+default-run = "ghost-gemma"
 
 [lib]
 name = "ghost_gemma"
