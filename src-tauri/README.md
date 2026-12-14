@@ -15,15 +15,18 @@ Electron app (`src/`), with a Rust backend in place of `electron/`:
 
 The Electron app keeps working on `main` until this one has everything.
 
-## Status (stage 2)
+## Status (stage 3)
 
 | Works | Not ported yet (shows "Not available in the Tauri version yet.") |
 |---|---|
 | Chat with the built-in Gemma 4 (streaming, reasoning, Stop, queue) | Speaker separation A/B/C (system audio is labeled "Other") |
-| Chat with a local Ollama (status, models, streaming, cloud models refused) | Documents (retrieval) |
-| Built-in model catalog: download / resume / cancel / delete | Session history |
+| Chat with a local Ollama (status, models, streaming, cloud models refused) | Reading the Electron app's saved sessions (its files are encrypted with Electron's key) |
+| Built-in model catalog: download / resume / cancel / delete | |
 | Screenshots with the built-in Gemma 4: its vision projector (mmproj Q8_0, ~150–530 MB) downloads with the model, or later with "Add image support" | |
-| Listening: Mic / System / Both, Whisper model + language, live interval | Auto-restart of a dropped system-audio stream |
+| Listening: Mic / System / Both, Whisper model + language, live interval | |
+| A dropped capture restarts on its own (ScreenCaptureKit stop error; a microphone that stops delivering audio for 5 s), up to 3 times a minute | |
+| Documents: .pdf / .txt / .md (PDF text read in Rust with `pdf-extract`), keyword + Ollama-embedding search, sent with each question | |
+| Session history: one AES-256-GCM file per session, key in the Keychain (item "Ghost AI Sessions"); search, open, export, delete | |
 | Echo filter (Both), Questions, Auto, renaming speakers, notes, presets | |
 | Settings (`settings.json`; reads the Electron app's on first run) | |
 | Save .txt / .md (native dialog), copy | |
@@ -81,6 +84,9 @@ with that entry into `dist-tauri/`.
 |------|------|
 | `src/platform/tauri.ts` | `GhostAPI` over Tauri commands and events. Ollama logic (local-URL check, cloud filter, stream parsing) stays in TypeScript; the built-in engine and audio go to Rust; unported features return an error |
 | `src/hooks/useNativeAudioGraph.ts` | Same shape as `useAudioGraph`, driven by `nativeAudio` events: segments arrive already transcribed and go through AudioCapture's usual queue (echo filter, Questions, Auto) |
+| `src/platform/tauriSessions.ts`, `tauriDocuments.ts` | Session history and documents with the same rules as `electron/sessions.ts` / `electron/documents.ts` (shared `src/lib/sessions.ts`, `src/lib/rag.ts`); files go through Rust |
+| `src-tauri/src/vault.rs` | Encrypted session files (AES-256-GCM, key created in the Keychain on first use; nothing is saved without it) |
+| `src-tauri/src/docs.rs` | Reading picked documents (PDF text, UTF-8) and the index file |
 | `src-tauri/src/main.rs` | Commands: settings, `local_http` / `local_http_stream` (Ollama), built-in models + `builtin_chat`, `whisper_load`, `audio_start` / `audio_stop`, save dialog, clipboard, window actions |
 | `src-tauri/src/desktop.rs` | Window (visibility, opacity, compact mode, level), global shortcuts, tray, screenshots + the crop window, permissions |
 | `src-tauri/src/macos.rs` | NSWindow calls Tauri has no API for, pointer location, Screen Recording / microphone permission, ScreenCaptureKit screenshot |

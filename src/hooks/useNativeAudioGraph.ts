@@ -100,7 +100,7 @@ export function useNativeAudioGraph(api: NativeAudioAPI, { onSegment, maxSegment
     void api.stop()
   }, [api])
 
-  // The native capture reports a lost stream as an error; there is no restart yet
+  // A dropped capture is restarted on the Rust side (main.rs, schedule_restart)
   const streamDied = false
   return { status, errorMsg, setErrorMsg, audioLevel, duration, streamDied, start, stop, finish }
 }

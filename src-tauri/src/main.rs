@@ -21,7 +21,9 @@ use ghost_ai::gemma::Message;
 use ghost_ai::http;
 use ghost_ai::listen::{ListenEvent, Pipeline};
 use ghost_ai::models::{self, CATALOG};
+use ghost_ai::vault::{self, Vault};
 use ghost_ai::whisper;
+use ghost_ai::docs;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -38,7 +40,10 @@ struct AppState {
     downloads: Mutex<HashMap<String, (Arc<AtomicBool>, u64, u64)>>,
     /// Whisper model the UI selected (UI id), once downloaded
     whisper: Mutex<WhisperState>,
-    listening: Mutex<Option<(Capture, Arc<Pipeline>)>>,
+    /// The running capture (None for a moment while it restarts) and its pipeline
+    listening: Mutex<Option<(Option<Capture>, Arc<Pipeline>)>>,
+    /// Session files, created on the first sessions call (it reads the Keychain)
+    vault: OnceLock<Vault>,
 }
 
 #[derive(Default)]
@@ -51,6 +56,9 @@ struct WhisperState {
 impl AppState {
     fn model_dirs(&self) -> Vec<PathBuf> {
         models::model_dirs(&self.data_dir.join("llm-models"))
+    }
+    fn vault(&self) -> &Vault {
+        self.vault.get_or_init(|| Vault::new(self.data_dir.join("sessions"), vault::system_key()))
     }
     fn whisper_dir(&self) -> PathBuf {
         whisper::models_dir(&self.data_dir)
@@ -439,20 +447,122 @@ fn audio_start(app: AppHandle, state: State<'_, AppState>, source: Source, langu
     // fed once the pipeline exists.
     let target: Arc<OnceLock<Arc<Pipeline>>> = Arc::default();
     let feed = target.clone();
-    let errors = sink.clone();
-    let capture = Capture::start(
+    let last_audio = Arc::new(Mutex::new(Instant::now()));
+    let heard = last_audio.clone();
+    let on_audio: ghost_ai::capture::AudioSink = Arc::new(move |channel, samples| {
+        if channel == ghost_ai::listen::Channel::Mic {
+            *heard.lock().unwrap() = Instant::now();
+        }
+        if let Some(p) = feed.get() {
+            p.feed(channel, &samples)
+        }
+    });
+    let restart = Arc::new(Restart {
+        app: app.clone(),
         source,
-        Arc::new(move |channel, samples| {
-            if let Some(p) = feed.get() {
-                p.feed(channel, &samples)
-            }
-        }),
-        Arc::new(move |message| errors(ListenEvent::Error { message })),
-    )?;
+        on_audio,
+        sink: sink.clone(),
+        target: target.clone(),
+        busy: AtomicBool::new(false),
+        recent: Mutex::new(Vec::new()),
+        last_audio,
+    });
+    let capture = start_capture(&restart)?;
     let pipeline = Pipeline::start(dir.join(entry.file), language, max_segment_seconds.unwrap_or(10.0).clamp(3.0, 30.0), sink);
     let _ = target.set(pipeline.clone());
-    *listening = Some((capture, pipeline));
+    *listening = Some((Some(capture), pipeline));
+    if source != Source::System {
+        watch_capture(restart);
+    }
     Ok(())
+}
+
+/// The microphone delivers audio continuously (silence included), so a mic
+/// stream that goes quiet without an error (a device gone, a stalled stream)
+/// is restarted too. System audio relies on ScreenCaptureKit's stop error.
+/// Ends with the recording.
+fn watch_capture(restart: Arc<Restart>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(2));
+        let still_recording = {
+            let state = restart.app.state::<AppState>();
+            let listening = state.listening.lock().unwrap();
+            matches!((listening.as_ref(), restart.target.get()), (Some((_, p)), Some(t)) if Arc::ptr_eq(p, t))
+        };
+        if !still_recording {
+            return;
+        }
+        let quiet = restart.last_audio.lock().unwrap().elapsed();
+        if quiet > AUDIO_TIMEOUT && !restart.busy.load(Ordering::SeqCst) {
+            *restart.last_audio.lock().unwrap() = Instant::now();
+            schedule_restart(&restart, "Audio stopped arriving".into());
+        }
+    });
+}
+
+/// What a dropped capture needs to start again. macOS can stop a
+/// ScreenCaptureKit stream (after ~20 minutes, a display change, sleep…) and a
+/// microphone can disappear; the capture then restarts with the same source
+/// and keeps feeding the same pipeline, so the transcript goes on.
+struct Restart {
+    app: AppHandle,
+    source: Source,
+    on_audio: ghost_ai::capture::AudioSink,
+    sink: ghost_ai::listen::EventSink,
+    target: Arc<OnceLock<Arc<Pipeline>>>,
+    busy: AtomicBool,
+    recent: Mutex<Vec<Instant>>,
+    /// When the microphone last delivered audio
+    last_audio: Arc<Mutex<Instant>>,
+}
+
+const RESTARTS_PER_MINUTE: usize = 3;
+const AUDIO_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn start_capture(restart: &Arc<Restart>) -> Result<Capture, String> {
+    let r = restart.clone();
+    Capture::start(restart.source, restart.on_audio.clone(), Arc::new(move |message| schedule_restart(&r, message)))
+}
+
+fn schedule_restart(restart: &Arc<Restart>, message: String) {
+    // One restart at a time (a failing stream may report several errors)
+    if restart.busy.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let r = restart.clone();
+    std::thread::spawn(move || {
+        eprintln!("[audio] {message}; restarting the capture");
+        std::thread::sleep(Duration::from_secs(1));
+        let allowed = {
+            let mut recent = r.recent.lock().unwrap();
+            recent.retain(|t| t.elapsed() < Duration::from_secs(60));
+            recent.push(Instant::now());
+            recent.len() <= RESTARTS_PER_MINUTE
+        };
+        let state = r.app.state::<AppState>();
+        let mut listening = state.listening.lock().unwrap();
+        // Still the same recording (not stopped or replaced meanwhile)?
+        if let (Some((capture, pipeline)), Some(target)) = (listening.as_mut(), r.target.get()) {
+            if Arc::ptr_eq(pipeline, target) {
+                if let Some(old) = capture.take() {
+                    old.abandon();
+                }
+                if !allowed {
+                    (r.sink)(ListenEvent::Error { message: format!("{message}. It keeps stopping: press Stop, then start again.") });
+                } else {
+                    match start_capture(&r) {
+                        Ok(new) => {
+                            eprintln!("[audio] capture restarted");
+                            *capture = Some(new);
+                        }
+                        Err(e) => (r.sink)(ListenEvent::Error { message: format!("{message}. Could not restart it: {e}") }),
+                    }
+                }
+            }
+        }
+        drop(listening);
+        r.busy.store(false, Ordering::SeqCst);
+    });
 }
 
 /// Stop capturing; the last phrase and the queue are still transcribed, then
@@ -462,10 +572,83 @@ async fn audio_stop(app: AppHandle) {
     let taken = app.state::<AppState>().listening.lock().unwrap().take();
     if let Some((capture, pipeline)) = taken {
         let _ = tauri::async_runtime::spawn_blocking(move || {
-            capture.stop();
+            if let Some(capture) = capture {
+                capture.stop();
+            }
             pipeline.finish();
         })
         .await;
+    }
+}
+
+// --- session history (encrypted files; the logic is in src/platform/tauriSessions.ts) ---
+
+#[tauri::command]
+async fn sessions_status(app: AppHandle) -> Value {
+    // The first call may wait on a Keychain prompt: off the main thread
+    let encrypted = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().vault().encrypted()).await.unwrap_or(false);
+    json!({ "encrypted": encrypted })
+}
+
+#[tauri::command]
+async fn sessions_load(app: AppHandle) -> Value {
+    let sessions = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().vault().load_all()).await.unwrap_or_default();
+    json!({ "sessions": sessions })
+}
+
+#[tauri::command]
+async fn sessions_write(app: AppHandle, id: String, data: String) -> Value {
+    let result = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().vault().write(&id, &data))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+    match result {
+        Ok(()) => json!({ "success": true }),
+        Err(e) => json!({ "success": false, "error": e }),
+    }
+}
+
+#[tauri::command]
+fn sessions_remove(state: State<'_, AppState>, id: String) {
+    state.vault().remove(&id);
+}
+
+#[tauri::command]
+fn sessions_remove_all(state: State<'_, AppState>) {
+    state.vault().remove_all();
+}
+
+// --- documents (reading files + the index; the logic is in src/platform/tauriDocuments.ts) ---
+
+/// The user picks files; returns each one's text, or why it can't be used
+#[tauri::command]
+async fn docs_pick(app: AppHandle) -> Value {
+    let dialog = app
+        .dialog()
+        .file()
+        .set_title("Add documents")
+        .add_filter("Documents", docs::EXTENSIONS);
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_files()).await.ok().flatten();
+    let Some(paths) = picked else {
+        return json!({ "canceled": true, "files": [] });
+    };
+    let files = tauri::async_runtime::spawn_blocking(move || {
+        paths.into_iter().filter_map(|p| p.into_path().ok()).map(|p| docs::read(&p)).collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
+    json!({ "canceled": false, "files": files })
+}
+
+#[tauri::command]
+fn docs_index_load(state: State<'_, AppState>) -> Value {
+    json!({ "index": docs::load_index(&state.data_dir.join("documents")) })
+}
+
+#[tauri::command]
+fn docs_index_save(state: State<'_, AppState>, data: String) -> Value {
+    match docs::save_index(&state.data_dir.join("documents"), &data) {
+        Ok(()) => json!({ "success": true }),
+        Err(e) => json!({ "success": false, "error": e }),
     }
 }
 
@@ -557,6 +740,7 @@ fn main() {
                 downloads: Mutex::new(HashMap::new()),
                 whisper: Mutex::new(WhisperState::default()),
                 listening: Mutex::new(None),
+                vault: OnceLock::new(),
             });
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {
@@ -591,6 +775,14 @@ fn main() {
             audio_start,
             audio_stop,
             save_text_file,
+            sessions_status,
+            sessions_load,
+            sessions_write,
+            sessions_remove,
+            sessions_remove_all,
+            docs_pick,
+            docs_index_load,
+            docs_index_save,
             copy_text,
             window_action,
             app_info,

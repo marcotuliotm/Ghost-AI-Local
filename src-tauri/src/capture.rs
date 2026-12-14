@@ -71,6 +71,17 @@ impl Capture {
         }
     }
 
+    /// Stop without waiting: a dead stream may never finish closing, so it
+    /// is released on a background thread.
+    pub fn abandon(mut self) {
+        let _ = self.stop.send(());
+        if let Some(t) = self.thread.take() {
+            std::thread::spawn(move || {
+                let _ = t.join();
+            });
+        }
+    }
+
     pub fn stop(mut self) {
         let _ = self.stop.send(());
         if let Some(t) = self.thread.take() {

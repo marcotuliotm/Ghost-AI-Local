@@ -1,4 +1,5 @@
 pub mod capture;
+pub mod docs;
 pub mod engine;
 pub mod gemma;
 pub mod geometry;
@@ -9,4 +10,5 @@ pub mod macos;
 pub mod models;
 pub mod screen;
 pub mod segmenter;
+pub mod vault;
 pub mod whisper;

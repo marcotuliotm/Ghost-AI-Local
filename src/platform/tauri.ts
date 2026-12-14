@@ -31,6 +31,9 @@ import {
   toModelListEntry,
   type LlamaCppInstalledModel,
 } from '../lib/llamacpp'
+import { embeddingPrefix, findModel } from '../lib/rag'
+import { TauriDocumentStore, type Embedder } from './tauriDocuments'
+import { TauriSessionStore } from './tauriSessions'
 
 export const NOT_AVAILABLE = 'Not available in the Tauri version yet.'
 
@@ -82,6 +85,29 @@ function ollamaError(status: number, body: string): string {
   try { msg = JSON.parse(body).error || body } catch {}
   return `Ollama ${status}: ${msg || 'request failed'}`
 }
+
+// Ollama embeddings for documents (the installed model matching the setting), or none
+function ollamaEmbedder(baseUrl: string, model: string): { embed: Embedder; model: string | null } {
+  const installed = findModel(embeddingModelNames.map(name => ({ name })), model)?.name
+  if (!installed || blockedOllamaRequest(baseUrl, installed)) return { embed: null, model: null }
+  const embed = async (texts: string[], kind: 'query' | 'document') => {
+    const prefix = embeddingPrefix(installed, kind)
+    const res = await invoke<HttpResponse>('local_http', {
+      url: `${normalizeOllamaUrl(baseUrl)}/api/embed`,
+      method: 'POST',
+      body: JSON.stringify({ model: installed, input: texts.map(t => prefix + t) }),
+    })
+    if (res.error) throw new Error(res.error)
+    if (!res.ok) throw new Error(ollamaError(res.status, res.body))
+    const data = JSON.parse(res.body)
+    if (!Array.isArray(data.embeddings) || data.embeddings.length !== texts.length) throw new Error('Unexpected embedding response')
+    return data.embeddings as number[][]
+  }
+  return { embed, model: installed }
+}
+
+const sessions = new TauriSessionStore()
+const documents = new TauriDocumentStore()
 
 async function ollamaStatus(baseUrl: string) {
   if (!isLocalOllamaUrl(baseUrl)) return { connected: false, models: [], error: REMOTE_OLLAMA_ERROR }
@@ -278,21 +304,54 @@ export const tauriGhostAPI: GhostAPI = {
   llamaCppDelete: fileName => invoke('builtin_delete', { fileName }),
   onLlamaCppProgress: cb => llamaProgress.subscribe(cb),
 
-  // Session history: not ported yet (nothing is saved)
-  sessionsStatus: async () => ({ encrypted: false }),
-  sessionsSave: async () => ({ success: false, error: NOT_AVAILABLE }),
-  sessionsSearch: async () => ({ sessions: [] }),
-  sessionsGet: async () => ({ session: null }),
-  sessionsDelete: async () => ({ success: true }),
-  sessionsDeleteAll: async () => ({ success: true }),
+  // Session history: encrypted files in Rust (vault.rs), rules in tauriSessions.ts
+  sessionsStatus: () => sessions.status(),
+  sessionsSave: async session => {
+    try {
+      return await sessions.save(session)
+    } catch (err: any) {
+      return { success: false, error: err?.message ?? String(err) }
+    }
+  },
+  sessionsSearch: async query => ({ sessions: await sessions.search(String(query ?? '')) }),
+  sessionsGet: async id => ({ session: await sessions.get(id) }),
+  sessionsDelete: async id => {
+    await sessions.delete(id)
+    return { success: true }
+  },
+  sessionsDeleteAll: async () => {
+    await sessions.deleteAll()
+    return { success: true }
+  },
 
-  // Documents: not ported yet
-  docsList: async () => ({ docs: [] }),
-  docsAdd: async () => ({ added: [], errors: [{ name: 'Documents', error: NOT_AVAILABLE }] }),
-  docsRemove: async () => ({ docs: [] }),
-  docsSetEnabled: async () => ({ docs: [] }),
-  docsReindex: async () => ({ reindexed: 0, error: NOT_AVAILABLE }),
-  docsSearch: async () => ({ chunks: [] }),
+  // Documents: files read in Rust (docs.rs), chunking/ranking in tauriDocuments.ts
+  docsList: async () => ({ docs: await documents.list() }),
+  docsAdd: async opts => {
+    const { embed, model } = ollamaEmbedder(opts.baseUrl, opts.embeddingModel)
+    return documents.add(embed, model)
+  },
+  docsRemove: async id => {
+    await documents.remove(id)
+    return { docs: await documents.list() }
+  },
+  docsSetEnabled: async (id, enabled) => {
+    await documents.setEnabled(id, Boolean(enabled))
+    return { docs: await documents.list() }
+  },
+  docsReindex: async opts => {
+    const { embed, model } = ollamaEmbedder(opts.baseUrl, opts.embeddingModel)
+    if (!embed || !model) return { reindexed: 0, error: 'Embedding model not installed' }
+    try {
+      return { reindexed: await documents.reindex(embed, model) }
+    } catch (err: any) {
+      return { reindexed: 0, error: err?.message ?? String(err) }
+    }
+  },
+  docsSearch: async opts => {
+    if (!(await documents.hasEnabled())) return { chunks: [] }
+    const { embed, model } = ollamaEmbedder(opts.baseUrl, opts.embeddingModel)
+    return { chunks: await documents.search(String(opts.query ?? ''), embed, model, opts.k, opts.maxTokens) }
+  },
 
   // The display under the pointer (ScreenCaptureKit, macOS 14+), without Ghost AI's windows
   captureScreenshot: () => invoke<string | null>('screenshot_capture'),
