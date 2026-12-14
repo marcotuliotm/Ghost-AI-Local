@@ -115,26 +115,43 @@ pub fn download(
     model: &CatalogModel,
     dir: &Path,
     cancel: &AtomicBool,
+    progress: impl FnMut(u64, u64),
+) -> Result<PathBuf, String> {
+    let url = format!("https://huggingface.co/{}/resolve/main/{}", model.repo, model.file);
+    download_file(&url, model.file, model.size, dir, cancel, progress)
+}
+
+/// Download `url` into `dir/file`, resuming a partial `.download` file and
+/// checking the exact size before the rename. Shared by the Gemma and Whisper
+/// catalogs (huggingface.co only).
+pub fn download_file(
+    url: &str,
+    file_name: &str,
+    expected_size: u64,
+    dir: &Path,
+    cancel: &AtomicBool,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
+    if !url.starts_with("https://huggingface.co/") {
+        return Err("Downloads come only from huggingface.co".into());
+    }
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let target = dir.join(model.file);
-    if target.metadata().map(|m| m.len() == model.size).unwrap_or(false) {
+    let target = dir.join(file_name);
+    if target.metadata().map(|m| m.len() == expected_size).unwrap_or(false) {
         return Ok(target);
     }
-    let partial = dir.join(format!("{}{PARTIAL}", model.file));
+    let partial = dir.join(format!("{file_name}{PARTIAL}"));
     let mut offset = partial.metadata().map(|m| m.len()).unwrap_or(0);
-    if offset >= model.size {
+    if offset >= expected_size {
         offset = 0;
     }
 
-    let url = format!("https://huggingface.co/{}/resolve/main/{}", model.repo, model.file);
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(20))
         .timeout(None)
         .build()
         .map_err(|e| e.to_string())?;
-    let mut request = client.get(&url);
+    let mut request = client.get(url);
     if offset > 0 {
         request = request.header("Range", format!("bytes={offset}-"));
     }
@@ -157,7 +174,7 @@ pub fn download(
     let mut downloaded = offset;
     let mut buf = vec![0u8; 1 << 20];
     let mut last = Instant::now();
-    progress(downloaded, model.size);
+    progress(downloaded, expected_size);
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err("Download canceled".into());
@@ -170,19 +187,19 @@ pub fn download(
         downloaded += n as u64;
         if last.elapsed() >= Duration::from_millis(250) {
             last = Instant::now();
-            progress(downloaded, model.size);
+            progress(downloaded, expected_size);
         }
     }
     file.flush().map_err(|e| e.to_string())?;
     drop(file);
 
     let size = partial.metadata().map(|m| m.len()).unwrap_or(0);
-    if size != model.size {
+    if size != expected_size {
         let _ = fs::remove_file(&partial);
-        return Err(format!("Download incomplete ({size} of {} bytes). Try again.", model.size));
+        return Err(format!("Download incomplete ({size} of {} bytes). Try again.", expected_size));
     }
     fs::rename(&partial, &target).map_err(|e| e.to_string())?;
-    progress(model.size, model.size);
+    progress(expected_size, expected_size);
     Ok(target)
 }
 

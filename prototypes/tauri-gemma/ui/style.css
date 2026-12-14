@@ -58,3 +58,16 @@ footer { border-top: 1px solid var(--border); padding: 8px 12px 10px; }
 textarea { flex: 1; resize: none; padding: 8px 14px; border-radius: 18px; max-height: 140px; outline: none; }
 .send { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; font-size: 16px; cursor: pointer; }
 .send.stop { background: var(--error); }
+
+#listen-panel[hidden] { display: none; }
+#listen-panel { padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
+#listen-panel .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#listen-panel select { max-width: 150px; }
+.pill.rec.on { background: var(--error); color: #fff; border-color: var(--error); }
+.meters .meter { flex: 1; min-width: 60px; height: 5px; background: var(--border); border-radius: 3px; overflow: hidden; }
+.meters .meter > div { height: 100%; width: 0; background: var(--accent); transition: width .1s; }
+.meters .meter > div.speaking { background: #2fb36d; }
+.transcript { max-height: 150px; min-height: 40px; overflow-y: auto; resize: vertical; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 6px 8px; white-space: pre-wrap; }
+.transcript .seg { color: var(--text); }
+.transcript .seg b { color: var(--muted); font-weight: 600; }
+.transcript .seg .meta { color: var(--muted); font-size: 10px; margin-left: 4px; }

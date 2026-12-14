@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged by Tauri into the bundled app's Info.plist (cargo tauri build). -->
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Ghost Gemma transcribes your microphone on this computer to help during conversations.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Ghost Gemma transcribes the call's audio on this computer to help during conversations.</string>
+</dict>
+</plist>

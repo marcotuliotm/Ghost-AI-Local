@@ -103,13 +103,13 @@ function setStreaming(on) {
   send.classList.toggle('stop', on)
 }
 
-async function send() {
-  const text = $('input').value.trim()
+async function send(override) {
+  const text = (override ?? $('input').value).trim()
   const file = $('model').value
   if (state.streaming) return
   if (!text) return
   if (!file) { $('models-panel').hidden = false; return }
-  $('input').value = ''
+  if (override == null) $('input').value = ''
   state.messages.push({ role: 'user', content: text })
   addBubble('user', text)
   const bubble = addBubble('assistant', '')
@@ -186,8 +186,139 @@ $('input').addEventListener('keydown', e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.streaming) invoke('stop') })
 $('models-btn').onclick = () => { $('models-panel').hidden = !$('models-panel').hidden }
 
+// --- listening: system audio / microphone → Whisper (in-process) ---
+const listening = { on: false, segments: [], suggestedUpTo: 0, whisper: { catalog: [], installed: [], downloading: {} } }
+const SPEAKER = { mic: 'You', system: 'Other' }
+
+async function refreshWhisper() {
+  const list = await invoke('whisper_models')
+  listening.whisper.catalog = list.catalog
+  listening.whisper.installed = list.installed
+  for (const f of list.downloading) listening.whisper.downloading[f] ??= 0
+  const select = $('whisper')
+  const previous = select.value || list.installed[0] || 'ggml-base.bin'
+  select.innerHTML = ''
+  for (const m of list.catalog) {
+    const opt = document.createElement('option')
+    opt.value = m.file
+    opt.textContent = `${m.label}${list.installed.includes(m.file) ? '' : ' · ' + fmtBytes(m.size)}`
+    select.append(opt)
+  }
+  select.value = previous
+  renderWhisper()
+}
+
+function renderWhisper() {
+  const file = $('whisper').value
+  const installed = listening.whisper.installed.includes(file)
+  const pct = listening.whisper.downloading[file]
+  $('whisper-dl').hidden = installed
+  $('whisper-dl').disabled = pct != null
+  $('whisper-dl').textContent = pct != null ? `${pct}%` : 'Download'
+  $('rec').disabled = !installed && !listening.on
+  $('rec').textContent = listening.on ? 'Stop' : 'Start'
+  $('rec').classList.toggle('on', listening.on)
+  $('source').disabled = $('language').disabled = $('whisper').disabled = listening.on
+}
+
+listen('whisper-progress', ({ payload: p }) => {
+  if (p.done) {
+    delete listening.whisper.downloading[p.id]
+    $('whisper-progress').hidden = !p.error
+    $('whisper-progress').textContent = p.error || ''
+    refreshWhisper()
+  } else {
+    listening.whisper.downloading[p.id] = p.total ? Math.floor(p.downloaded * 100 / p.total) : 0
+    renderWhisper()
+  }
+})
+
+function renderTranscript() {
+  const box = $('transcript')
+  if (!listening.segments.length) return
+  box.classList.remove('muted')
+  box.innerHTML = ''
+  for (const seg of listening.segments) {
+    const div = document.createElement('div')
+    div.className = 'seg'
+    div.innerHTML = '<b></b> <span></span><span class="meta"></span>'
+    div.querySelector('b').textContent = SPEAKER[seg.channel] + ':'
+    div.querySelector('span').textContent = seg.text
+    div.querySelector('.meta').textContent = `${(seg.transcribe_ms / 1000).toFixed(1)}s for ${(seg.audio_ms / 1000).toFixed(1)}s`
+    box.append(div)
+  }
+  box.scrollTop = box.scrollHeight
+  $('suggest').disabled = $('clear-transcript').disabled = false
+}
+
+const transcriptText = segs => segs.map(s => `${SPEAKER[s.channel]}: ${s.text}`).join('\n')
+
+listen('listen-event', ({ payload: e }) => {
+  if (e.type === 'level') {
+    const bar = $(e.channel === 'mic' ? 'lvl-mic' : 'lvl-system')
+    bar.style.width = Math.min(100, Math.sqrt(e.rms) * 300) + '%'
+    bar.classList.toggle('speaking', e.speaking)
+  } else if (e.type === 'loading') $('listen-status').textContent = 'Loading Whisper…'
+  else if (e.type === 'listening') $('listen-status').textContent = `Listening · Whisper ${e.model} loaded in ${e.load_ms} ms`
+  else if (e.type === 'segment') {
+    listening.segments.push(e)
+    renderTranscript()
+  } else if (e.type === 'error') {
+    listening.lastError = e.message
+    $('listen-status').textContent = e.message
+  } else if (e.type === 'stopped') {
+    listening.on = false
+    for (const id of ['lvl-mic', 'lvl-system']) $(id).style.width = '0'
+    $('listen-status').textContent = listening.lastError || 'Stopped'
+    renderWhisper()
+  }
+})
+
+$('rec').onclick = async () => {
+  if (listening.on) {
+    $('listen-status').textContent = 'Finishing the last phrase…'
+    await invoke('stop_listening')
+    return
+  }
+  $('listen-status').textContent = 'Starting…'
+  listening.lastError = null
+  try {
+    await invoke('start_listening', { source: $('source').value, language: $('language').value, whisper: $('whisper').value })
+    listening.on = true
+  } catch (err) {
+    $('listen-status').textContent = String(err)
+  }
+  renderWhisper()
+}
+$('whisper').onchange = renderWhisper
+$('whisper-dl').onclick = async () => {
+  const file = $('whisper').value
+  listening.whisper.downloading[file] = 0
+  renderWhisper()
+  await invoke('download_whisper', { file })
+}
+$('suggest').onclick = () => {
+  if (state.streaming) return
+  const recent = listening.segments.slice(Math.max(listening.suggestedUpTo, listening.segments.length - 12))
+  if (!recent.length) return
+  listening.suggestedUpTo = listening.segments.length
+  send(`Conversation so far:\n${transcriptText(recent)}\n\nSuggest a short reply I could give now.`)
+}
+$('clear-transcript').onclick = () => {
+  listening.segments = []
+  listening.suggestedUpTo = 0
+  $('transcript').classList.add('muted')
+  $('transcript').textContent = 'The transcript appears here. Speech is transcribed on this computer.'
+  $('suggest').disabled = $('clear-transcript').disabled = true
+}
+$('listen-btn').onclick = () => {
+  $('listen-panel').hidden = !$('listen-panel').hidden
+  if (!$('listen-panel').hidden) refreshWhisper()
+}
+
 async function showInfo() {
   const info = await invoke('app_info')
   $('subtitle').textContent = `Tauri prototype · Gemma 4 in-process · ${info.gpu}`
 }
 refreshModels().then(showInfo)
+refreshWhisper()
