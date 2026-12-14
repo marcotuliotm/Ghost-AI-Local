@@ -100,6 +100,8 @@ npm run build      # TypeScript check + Vite build (renderer + main + preload)
 npm run dist:mac   # Build + package macOS DMG/ZIP
 npm run dist:win   # Build + package Windows NSIS
 npm run llama-server # Build llama.cpp's llama-server into vendor/llama-server (needs git, cmake, a C++ compiler; dist:* run it)
+npm run tauri:dev  # Tauri version: Vite on :5174 (entry src/main.tauri.tsx) + the Rust app in src-tauri/
+npm run tauri:build # Tauri .app/.dmg (src-tauri/target/release/bundle/); Rust tests: cd src-tauri && cargo test --release --lib
 ```
 
 **Build verification**: Always run `npm run build` after changes. It runs `tsc && vite build && tsc -p tsconfig.node.json` and catches both TypeScript and bundler errors.
@@ -232,6 +234,10 @@ interface ChatMessage {
   notice?: string              // why a reply is incomplete / answered without reasoning (shown under it)
 }
 ```
+
+## Tauri version (migration in progress)
+
+`src-tauri/` is a Tauri 2 (Rust) backend for the same React UI; see `src-tauri/README.md`. `src/main.tauri.tsx` installs `window.ghostAPI` from `src/platform/tauri.ts` (adapter over Tauri commands/events) before rendering; `vite.tauri.config.mts` builds it into `dist-tauri/`. Gemma 4 (llama.cpp) and Whisper (whisper.cpp, compiled against llama.cpp's ggml) run **in the app process** — possible because Tauri doesn't use Chromium's allocator. Ollama logic stays in TypeScript and goes through `local_http` / `local_http_stream`, which only reach localhost. Audio: Rust captures (ScreenCaptureKit / `cpal`), segments and transcribes; `GhostAPI.nativeAudio` (optional, Tauri only) streams finished phrases, `AudioCapture` picks `useNativeAudioGraph` when it exists and `processSegment` skips Whisper for segments that carry `text`. Not ported yet (adapter returns "Not available in the Tauri version yet."): speaker embeddings, documents, sessions, screenshots, shortcuts, tray, compact mode, opacity. Keep the Electron path working: new `GhostAPI` methods need an implementation (or a stub) in `src/platform/tauri.ts` too.
 
 ## Critical Technical Decisions
 
@@ -444,7 +450,7 @@ Defaults (all configurable in Settings > Shortcuts; see "Configurable global sho
 
 ## Testing
 
-The project has a Vitest test suite (`npm test`). Currently **587 tests** across 46 test files under `src/__tests__/`.
+The project has a Vitest test suite (`npm test`). Currently **593 tests** across 47 test files under `src/__tests__/`.
 
 ### Running tests
 

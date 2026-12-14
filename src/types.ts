@@ -135,7 +135,38 @@ export interface GhostAPI {
   onOpenSettings: (callback: () => void) => () => void
   onOverlayVisibility: (callback: (visible: boolean) => void) => () => void
   onToggleCompact: (callback: () => void) => () => void // compact-mode shortcut / tray
+
+  // Tauri only: capture, segmenting and Whisper run in the app process and
+  // phrases arrive already transcribed (see useNativeAudioGraph). Absent on
+  // Electron, where the page captures audio itself.
+  nativeAudio?: NativeAudioAPI
 }
+
+export interface NativeAudioAPI {
+  // `language`: a TRANSCRIPTION_LANGUAGES id; `model`: a WHISPER_MODELS id (downloaded by whisperLoad)
+  start: (opts: { source: 'mic' | 'system' | 'both'; language: string; model: string; maxSegmentSeconds: number }) => Promise<void>
+  // Resolves once the last phrase and the queue are transcribed
+  stop: () => Promise<void>
+  onEvent: (callback: (event: NativeAudioEvent) => void) => () => void
+}
+
+export type NativeAudioEvent =
+  | { type: 'loading' }
+  | { type: 'listening'; model: string; load_ms: number }
+  | { type: 'level'; channel: 'mic' | 'system'; rms: number; speaking: boolean }
+  | {
+      type: 'segment'
+      channel: 'mic' | 'system'
+      text: string
+      language: string
+      audio_ms: number
+      transcribe_ms: number
+      queued: number
+      ended_at: number
+    }
+  | { type: 'skipped'; channel: 'mic' | 'system'; reason: string }
+  | { type: 'error'; message: string }
+  | { type: 'stopped' }
 
 export type SaveFormat = 'txt' | 'md'
 

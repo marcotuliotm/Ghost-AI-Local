@@ -1,0 +1,536 @@
+// Ghost AI on Tauri. The React UI (src/) talks to this process through the
+// commands below; `src/platform/tauri.ts` turns them into `window.ghostAPI`,
+// the same interface the Electron preload exposes.
+//
+// In this process: Gemma 4 (llama.cpp), Whisper (whisper.cpp) and the audio
+// capture (ScreenCaptureKit / CoreAudio). Ollama is reached over local HTTP
+// only (http.rs). No Node, no Chromium.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use ghost_ai::capture::{Capture, Source};
+use ghost_ai::engine::{rss_mb, ChatRequest, Engine, Event, DEFAULT_CONTEXT, IDLE_UNLOAD};
+use ghost_ai::gemma::Message;
+use ghost_ai::http;
+use ghost_ai::listen::{ListenEvent, Pipeline};
+use ghost_ai::models::{self, CATALOG};
+use ghost_ai::whisper;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_dialog::DialogExt;
+
+struct AppState {
+    data_dir: PathBuf,
+    engine: Engine,
+    started: Instant,
+    /// Stop flags of streaming requests (built-in engine and Ollama), by request id
+    streams: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Built-in model downloads in progress: id → (cancel, downloaded, total)
+    downloads: Mutex<HashMap<String, (Arc<AtomicBool>, u64, u64)>>,
+    /// Whisper model the UI selected (UI id), once downloaded
+    whisper: Mutex<WhisperState>,
+    listening: Mutex<Option<(Capture, Arc<Pipeline>)>>,
+}
+
+#[derive(Default)]
+struct WhisperState {
+    model: Option<String>,
+    status: &'static str, // idle | loading | ready | error
+    error: Option<String>,
+}
+
+impl AppState {
+    fn model_dirs(&self) -> Vec<PathBuf> {
+        models::model_dirs(&self.data_dir.join("llm-models"))
+    }
+    fn whisper_dir(&self) -> PathBuf {
+        whisper::models_dir(&self.data_dir)
+    }
+}
+
+/// Folders of the Electron app's data (to import its settings once)
+fn electron_data_dirs() -> Vec<PathBuf> {
+    dirs::config_dir().map(|c| vec![c.join("Ghost AI"), c.join("ghost-ai")]).unwrap_or_default()
+}
+
+// --- settings ---
+
+#[tauri::command]
+fn settings_load(state: State<'_, AppState>) -> Value {
+    let own = state.data_dir.join("settings.json");
+    // First run on Tauri: start from the Electron app's settings, if any
+    let candidates = std::iter::once(own).chain(electron_data_dirs().into_iter().map(|d| d.join("settings.json")));
+    for path in candidates {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(settings) = serde_json::from_str::<Value>(&text) {
+                return json!({ "settings": settings });
+            }
+        }
+    }
+    json!({ "settings": null })
+}
+
+#[tauri::command]
+fn settings_save(state: State<'_, AppState>, settings: Value) -> Value {
+    let result = (|| -> Result<(), String> {
+        std::fs::create_dir_all(&state.data_dir).map_err(|e| e.to_string())?;
+        let path = state.data_dir.join("settings.json");
+        let tmp = state.data_dir.join("settings.json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    })();
+    match result {
+        Ok(()) => json!({ "success": true }),
+        Err(e) => json!({ "success": false, "error": e }),
+    }
+}
+
+// --- local HTTP (Ollama) ---
+
+#[tauri::command]
+async fn local_http(url: String, method: Option<String>, body: Option<String>, timeout_ms: Option<u64>) -> http::HttpResponse {
+    tauri::async_runtime::spawn_blocking(move || {
+        http::request(&url, method.as_deref().unwrap_or("GET"), body, timeout_ms.map(Duration::from_millis))
+    })
+    .await
+    .unwrap_or_else(|e| http::HttpResponse { ok: false, status: 0, body: String::new(), error: Some(e.to_string()) })
+}
+
+/// POST and stream the response line by line as `http-line` { requestId, line }
+#[tauri::command]
+async fn local_http_stream(app: AppHandle, request_id: String, url: String, body: String) -> http::StreamResponse {
+    let cancel = Arc::new(AtomicBool::new(false));
+    app.state::<AppState>().streams.lock().unwrap().insert(request_id.clone(), cancel.clone());
+    let a = app.clone();
+    let id = request_id.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        http::stream_lines(&url, body, &cancel, |line| {
+            let _ = a.emit("http-line", json!({ "requestId": id, "line": line }));
+        })
+    })
+    .await
+    .unwrap_or_else(|e| http::StreamResponse { ok: false, status: 0, body: String::new(), aborted: false, error: Some(e.to_string()) });
+    app.state::<AppState>().streams.lock().unwrap().remove(&request_id);
+    res
+}
+
+/// Stop a streaming request (Ollama or the built-in engine)
+#[tauri::command]
+fn stream_abort(state: State<'_, AppState>, request_id: String) -> bool {
+    match state.streams.lock().unwrap().get(&request_id) {
+        Some(flag) => {
+            flag.store(true, Ordering::Relaxed);
+            true
+        }
+        None => false,
+    }
+}
+
+// --- built-in engine (Gemma 4, in this process) ---
+
+fn iso8601(t: SystemTime) -> String {
+    let secs = t.duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // civil-from-days (Howard Hinnant)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+#[tauri::command]
+fn builtin_list(state: State<'_, AppState>) -> Value {
+    let dirs = state.model_dirs();
+    let installed: Vec<Value> = models::installed(&dirs)
+        .into_iter()
+        .map(|m| {
+            let modified = models::resolve(&dirs, &m.file)
+                .and_then(|p| p.metadata().ok())
+                .and_then(|md| md.modified().ok())
+                .map(iso8601)
+                .unwrap_or_default();
+            json!({ "fileName": m.file, "size": m.size, "modifiedAt": modified })
+        })
+        .collect();
+    let downloads: Vec<Value> = state
+        .downloads
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(id, (_, d, t))| json!({ "id": id, "downloaded": d, "total": t }))
+        .collect();
+    json!({ "installed": installed, "downloads": downloads, "engineAvailable": true })
+}
+
+/// Resolves when the download ends; progress arrives as `llamacpp-progress`
+#[tauri::command]
+async fn builtin_download(app: AppHandle, id: String) -> Value {
+    let Some(model) = CATALOG.iter().find(|m| m.id == id).cloned() else {
+        return json!({ "success": false, "error": "Unknown model" });
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let state = app.state::<AppState>();
+        let mut downloads = state.downloads.lock().unwrap();
+        if downloads.contains_key(&id) {
+            return json!({ "success": false, "error": "Already downloading" });
+        }
+        downloads.insert(id.clone(), (cancel.clone(), 0, model.size));
+    }
+    let dir = app.state::<AppState>().data_dir.join("llm-models");
+    let a = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        models::download(&model, &dir, &cancel, |downloaded, total| {
+            if let Some(entry) = a.state::<AppState>().downloads.lock().unwrap().get_mut(model.id) {
+                entry.1 = downloaded;
+                entry.2 = total;
+            }
+            let _ = a.emit("llamacpp-progress", json!({ "id": model.id, "downloaded": downloaded, "total": total }));
+        })
+        .map(|_| model.file.to_string())
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()));
+    app.state::<AppState>().downloads.lock().unwrap().remove(&id);
+    match result {
+        Ok(file) => json!({ "success": true, "fileName": file }),
+        Err(e) => json!({ "success": false, "canceled": e == "Download canceled", "error": e }),
+    }
+}
+
+#[tauri::command]
+fn builtin_cancel(state: State<'_, AppState>, id: String) -> Value {
+    let canceled = match state.downloads.lock().unwrap().get(&id) {
+        Some((flag, _, _)) => {
+            flag.store(true, Ordering::Relaxed);
+            true
+        }
+        None => false,
+    };
+    json!({ "canceled": canceled })
+}
+
+#[tauri::command]
+fn builtin_delete(state: State<'_, AppState>, file_name: String) -> Value {
+    match models::resolve(&state.model_dirs(), &file_name) {
+        Some(path) => match std::fs::remove_file(path) {
+            Ok(()) => json!({ "success": true }),
+            Err(e) => json!({ "success": false, "error": e.to_string() }),
+        },
+        None => json!({ "success": false, "error": "That model isn't downloaded" }),
+    }
+}
+
+#[derive(Deserialize)]
+struct ChatMessageIn {
+    role: String,
+    content: String,
+}
+
+/// A reply from Gemma in this process. With `stream`, chunks arrive as
+/// `builtin-chunk` { requestId, content, thinking }. Resolves like Ollama's
+/// stream: { success, content, thinking, doneReason, aborted?, error? }.
+#[tauri::command]
+async fn builtin_chat(
+    app: AppHandle,
+    request_id: String,
+    file_name: String,
+    messages: Vec<ChatMessageIn>,
+    num_ctx: Option<u32>,
+    think: bool,
+    stream: bool,
+) -> Value {
+    let state = app.state::<AppState>();
+    let Some(model_path) = models::resolve(&state.model_dirs(), &file_name) else {
+        return json!({ "success": false, "error": "That built-in model isn't downloaded. Download it in Settings." });
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    state.streams.lock().unwrap().insert(request_id.clone(), cancel.clone());
+    let (tx, rx) = mpsc::channel::<Value>();
+    let (a, id) = (app.clone(), request_id.clone());
+    let mut content = String::new();
+    let mut thinking = String::new();
+    let started = state.engine.chat(ChatRequest {
+        model_path,
+        n_ctx: num_ctx.unwrap_or(DEFAULT_CONTEXT),
+        messages: messages.into_iter().map(|m| Message { role: m.role, content: m.content }).collect(),
+        think,
+        cancel,
+        on_event: Box::new(move |event| match event {
+            Event::Thinking { text } => {
+                thinking.push_str(&text);
+                if stream {
+                    let _ = a.emit("builtin-chunk", json!({ "requestId": id, "content": "", "thinking": text }));
+                }
+            }
+            Event::Content { text } => {
+                content.push_str(&text);
+                if stream {
+                    let _ = a.emit("builtin-chunk", json!({ "requestId": id, "content": text, "thinking": "" }));
+                }
+            }
+            Event::Done { stats } => {
+                let aborted = stats.finish == "abort";
+                let done_reason = if stats.finish == "length" { "length" } else { "stop" };
+                let _ = tx.send(json!({
+                    "success": true,
+                    "content": content,
+                    "thinking": thinking,
+                    "doneReason": done_reason,
+                    "aborted": aborted,
+                }));
+            }
+            Event::Error { message } => {
+                let _ = tx.send(json!({ "success": false, "error": message, "content": content, "thinking": thinking }));
+            }
+            Event::Loading => {}
+        }),
+    });
+    let result = match started {
+        Err(e) => json!({ "success": false, "error": e }),
+        Ok(()) => tauri::async_runtime::spawn_blocking(move || {
+            rx.recv().unwrap_or_else(|_| json!({ "success": false, "error": "The built-in engine stopped unexpectedly" }))
+        })
+        .await
+        .unwrap_or_else(|e| json!({ "success": false, "error": e.to_string() })),
+    };
+    app.state::<AppState>().streams.lock().unwrap().remove(&request_id);
+    result
+}
+
+// --- Whisper + audio capture ---
+
+fn whisper_progress(app: &AppHandle, status: &str, message: &str, progress: f64, model: &str) {
+    let _ = app.emit("whisper-progress", json!({ "status": status, "message": message, "progress": progress, "model": model }));
+}
+
+fn whisper_installed(dir: &Path, model: &whisper::WhisperModel) -> bool {
+    dir.join(model.file).metadata().map(|m| m.len() == model.size).unwrap_or(false)
+}
+
+/// Make the model ready: download it on first use (progress on
+/// `whisper-progress`). Each recording loads it in the capture pipeline.
+#[tauri::command]
+async fn whisper_load(app: AppHandle, model: String) -> Value {
+    let Some(entry) = whisper::find(&model) else {
+        return json!({ "status": "error", "error": "Unknown Whisper model" });
+    };
+    let dir = app.state::<AppState>().whisper_dir();
+    {
+        let state = app.state::<AppState>();
+        let mut w = state.whisper.lock().unwrap();
+        w.status = "loading";
+        w.error = None;
+    }
+    let a = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        if whisper_installed(&dir, entry) {
+            return Ok(());
+        }
+        whisper_progress(&a, "download", &format!("Downloading {}…", entry.label), 0.0, entry.id);
+        models::download_file(&whisper::url(entry), entry.file, entry.size, &dir, &AtomicBool::new(false), |d, t| {
+            let pct = if t > 0 { d as f64 * 100.0 / t as f64 } else { 0.0 };
+            whisper_progress(&a, "download", &format!("Downloading {}… {:.0}%", entry.label, pct), pct, entry.id);
+        })
+        .map(|_| ())
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()));
+    let state = app.state::<AppState>();
+    let mut w = state.whisper.lock().unwrap();
+    match result {
+        Ok(()) => {
+            w.model = Some(entry.id.to_string());
+            w.status = "ready";
+            whisper_progress(&app, "ready", "Whisper ready", 100.0, entry.id);
+            json!({ "status": "ready", "model": entry.id })
+        }
+        Err(e) => {
+            w.status = "error";
+            w.error = Some(e.clone());
+            whisper_progress(&app, "error", &e, 0.0, entry.id);
+            json!({ "status": "error", "model": entry.id, "error": e })
+        }
+    }
+}
+
+#[tauri::command]
+fn whisper_status(state: State<'_, AppState>) -> Value {
+    let w = state.whisper.lock().unwrap();
+    json!({ "status": if w.status.is_empty() { "idle" } else { w.status }, "model": w.model, "error": w.error })
+}
+
+/// Capture `source` and transcribe it in this process; results stream as
+/// `listen-event` (level, segment, error, stopped…).
+#[tauri::command]
+fn audio_start(app: AppHandle, state: State<'_, AppState>, source: Source, language: String, model: String, max_segment_seconds: Option<f32>) -> Result<(), String> {
+    let mut listening = state.listening.lock().unwrap();
+    if listening.is_some() {
+        return Err("Already recording".into());
+    }
+    let entry = whisper::find(&model).ok_or("Unknown Whisper model")?;
+    let dir = state.whisper_dir();
+    if !whisper_installed(&dir, entry) {
+        return Err("The Whisper model isn't downloaded yet".into());
+    }
+    let events = app.clone();
+    let sink: ghost_ai::listen::EventSink = Arc::new(move |e: ListenEvent| {
+        let _ = events.emit("listen-event", e);
+    });
+    // Capture first (fails fast without a permission or a device); audio is
+    // fed once the pipeline exists.
+    let target: Arc<OnceLock<Arc<Pipeline>>> = Arc::default();
+    let feed = target.clone();
+    let errors = sink.clone();
+    let capture = Capture::start(
+        source,
+        Arc::new(move |channel, samples| {
+            if let Some(p) = feed.get() {
+                p.feed(channel, &samples)
+            }
+        }),
+        Arc::new(move |message| errors(ListenEvent::Error { message })),
+    )?;
+    let pipeline = Pipeline::start(dir.join(entry.file), language, max_segment_seconds.unwrap_or(10.0).clamp(3.0, 30.0), sink);
+    let _ = target.set(pipeline.clone());
+    *listening = Some((capture, pipeline));
+    Ok(())
+}
+
+/// Stop capturing; the last phrase and the queue are still transcribed, then
+/// this resolves (and `listen-event` { type: "stopped" } is sent).
+#[tauri::command]
+async fn audio_stop(app: AppHandle) {
+    let taken = app.state::<AppState>().listening.lock().unwrap().take();
+    if let Some((capture, pipeline)) = taken {
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            capture.stop();
+            pipeline.finish();
+        })
+        .await;
+    }
+}
+
+// --- files, clipboard, window ---
+
+#[tauri::command]
+async fn save_text_file(app: AppHandle, content: String, suggested_name: String, format: Option<String>, title: Option<String>) -> Value {
+    let md = format.as_deref() == Some("md");
+    let ext = if md { "md" } else { "txt" };
+    let name = if suggested_name.to_lowercase().ends_with(&format!(".{ext}")) { suggested_name } else { format!("{suggested_name}.{ext}") };
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_file_name(&name)
+        .add_filter(if md { "Markdown" } else { "Text" }, &[ext]);
+    if let Some(t) = title {
+        dialog = dialog.set_title(t);
+    }
+    if let Some(docs) = dirs::document_dir() {
+        dialog = dialog.set_directory(docs);
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_save_file()).await.ok().flatten();
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+        return json!({ "success": false, "canceled": true });
+    };
+    match std::fs::write(&path, content) {
+        Ok(()) => json!({ "success": true, "path": path.to_string_lossy() }),
+        Err(e) => json!({ "success": false, "error": e.to_string() }),
+    }
+}
+
+#[tauri::command]
+fn copy_text(app: AppHandle, text: String) -> bool {
+    app.clipboard().write_text(text).is_ok()
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+enum WindowAction {
+    Minimize,
+    Close,
+    IgnoreMouse { value: bool },
+    ContentProtection { value: bool },
+}
+
+#[tauri::command]
+fn window_action(app: AppHandle, window: WebviewWindow, action: WindowAction) {
+    let _ = match action {
+        WindowAction::Minimize => window.hide(),
+        WindowAction::Close => {
+            app.exit(0);
+            Ok(())
+        }
+        WindowAction::IgnoreMouse { value } => window.set_ignore_cursor_events(value),
+        WindowAction::ContentProtection { value } => window.set_content_protected(value),
+    };
+}
+
+#[tauri::command]
+fn app_info(state: State<'_, AppState>) -> Value {
+    json!({
+        "rssMb": rss_mb(),
+        "uptimeS": state.started.elapsed().as_secs(),
+        "gpu": if cfg!(target_os = "macos") { "Metal" } else { "CPU" },
+    })
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+            app.manage(AppState {
+                data_dir,
+                engine: Engine::start(IDLE_UNLOAD),
+                started: Instant::now(),
+                streams: Mutex::new(HashMap::new()),
+                downloads: Mutex::new(HashMap::new()),
+                whisper: Mutex::new(WhisperState::default()),
+                listening: Mutex::new(None),
+            });
+            #[cfg(target_os = "macos")]
+            if let Some(window) = app.get_webview_window("main") {
+                use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial, NSVisualEffectState};
+                let _ = apply_vibrancy(&window, NSVisualEffectMaterial::UnderWindowBackground, Some(NSVisualEffectState::Active), None);
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            settings_load,
+            settings_save,
+            local_http,
+            local_http_stream,
+            stream_abort,
+            builtin_list,
+            builtin_download,
+            builtin_cancel,
+            builtin_delete,
+            builtin_chat,
+            whisper_load,
+            whisper_status,
+            audio_start,
+            audio_stop,
+            save_text_file,
+            copy_text,
+            window_action,
+            app_info
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Ghost AI");
+}

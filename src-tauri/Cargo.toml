@@ -1,18 +1,18 @@
 [package]
-name = "ghost-gemma"
+name = "ghost-ai"
 version = "0.1.0"
-description = "Prototype: Ghost AI's chat in Tauri, with Gemma 4 running in-process (llama.cpp linked into the app)"
+description = "Ghost AI on Tauri: the React UI, with Gemma 4 (llama.cpp) and Whisper (whisper.cpp) running in the app process"
 edition = "2021"
 publish = false
-# `cargo run` opens the app; the benchmark is `cargo run --bin bench`
-default-run = "ghost-gemma"
+# `cargo run` opens the app; the tools are `cargo run --bin bench|listen`
+default-run = "ghost-ai"
 
 [lib]
-name = "ghost_gemma"
+name = "ghost_ai"
 path = "src/lib.rs"
 
 [[bin]]
-name = "ghost-gemma"
+name = "ghost-ai"
 path = "src/main.rs"
 
 # Headless benchmark of the same engine (no window)
@@ -40,6 +40,10 @@ llama-cpp-2 = "=0.1.161"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
 dirs = "6"
 memory-stats = "1"
+# Save dialog (Save .txt/.md) and the native clipboard
+tauri-plugin-dialog = "2.9"
+tauri-plugin-clipboard-manager = "2.5"
+url = "2"
 # Direct dependency only to receive its ggml location (DEP_LLAMA_GGML_CMAKE_DIR):
 # build.rs compiles whisper.cpp against that ggml (see build.rs)
 llama-cpp-sys-2 = "=0.1.161"
@@ -53,6 +57,8 @@ hound = "3.5"
 llama-cpp-2 = { version = "=0.1.161", features = ["metal"] }
 # System audio (what Chromium's getDisplayMedia loopback used underneath)
 screencapturekit = "=12.0.2"
+# The window's frosted-glass material (Electron's vibrancy: 'under-window')
+window-vibrancy = "0.8"
 
 # llama.cpp must be optimized even in `cargo run`/`tauri dev` (a Debug build of
 # it is ~20x slower). The cmake crate builds Release for opt-level 3 without debug.

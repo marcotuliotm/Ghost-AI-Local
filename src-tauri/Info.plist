@@ -4,10 +4,10 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Ghost Gemma transcribes your microphone on this computer to help during conversations.</string>
+  <string>Ghost AI transcribes your microphone on this computer to help during conversations.</string>
   <key>NSScreenCaptureUsageDescription</key>
-  <string>Ghost Gemma captures the call's audio (not the screen) to transcribe it on this computer.</string>
+  <string>Ghost AI captures the call's audio (not the screen) to transcribe it on this computer.</string>
   <key>NSAudioCaptureUsageDescription</key>
-  <string>Ghost Gemma transcribes the call's audio on this computer to help during conversations.</string>
+  <string>Ghost AI transcribes the call's audio on this computer to help during conversations.</string>
 </dict>
 </plist>

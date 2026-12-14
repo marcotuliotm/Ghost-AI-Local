@@ -1,0 +1,108 @@
+# Ghost AI — Tauri app (migration in progress)
+
+The Tauri (Rust) version of Ghost AI. It runs the **same React UI** as the
+Electron app (`src/`), with a Rust backend in place of `electron/`:
+
+- **Gemma 4 runs inside the app process** (llama.cpp compiled in, Metal on
+  macOS). No Ollama and no `llama-server` needed. Ollama still works as an
+  option, through the same model list.
+- **Whisper runs inside the app process** too (whisper.cpp compiled in), and
+  the app captures **system audio (ScreenCaptureKit)** and the **microphone**
+  itself, so nothing depends on Chromium.
+- App size: ~16 MB (the Electron app ships ~250 MB of Electron alone).
+
+The Electron app keeps working on `main` until this one has everything.
+
+## Status (stage 1)
+
+| Works | Not ported yet (shows "Not available in the Tauri version yet.") |
+|---|---|
+| Chat with the built-in Gemma 4 (streaming, reasoning, Stop, queue) | Speaker separation A/B/C (system audio is labeled "Other") |
+| Chat with a local Ollama (status, models, streaming, cloud models refused) | Documents (retrieval) |
+| Built-in model catalog: download / resume / cancel / delete | Session history |
+| Listening: Mic / System / Both, Whisper model + language, live interval | Screenshots and crop |
+| Echo filter (Both), Questions, Auto, renaming speakers, notes, presets | Global shortcuts, tray, compact mode, opacity |
+| Settings (`settings.json`; reads the Electron app's on first run) | Onboarding permission checks (macOS asks when capture starts) |
+| Save .txt / .md (native dialog), copy | Auto-restart of a dropped system-audio stream |
+
+## Run it (macOS)
+
+Requirements: Node 22, Rust (`curl https://sh.rustup.rs -sSf | sh`), Xcode
+Command Line Tools (`xcode-select --install`; the full Xcode isn't needed)
+and `brew install cmake`. llama.cpp and whisper.cpp are built from source on
+the first build, which takes a few minutes.
+
+```bash
+npm install
+npm run tauri:dev      # Vite (port 5174) + the Rust app, with hot reload of the UI
+npm run tauri:build    # .app / .dmg in src-tauri/target/release/bundle/
+```
+
+Downloaded models are reused: the app looks for Gemma GGUFs in its own
+folder (`~/Library/Application Support/com.ghost-ai.app/llm-models`) and in
+the Electron app's (`~/Library/Application Support/ghost-ai/llm-models`).
+Whisper models (ggml, ~78 MB tiny / ~148 MB base / ~488 MB small) download
+from huggingface.co on first use, into `…/com.ghost-ai.app/whisper-models`.
+
+**Permissions:** with `npm run tauri:dev` the Microphone and Screen Recording
+permissions go to your terminal app. Allow them in System Settings > Privacy
+& Security, **quit and reopen the terminal**, and run again. The packaged app
+asks under its own name (`src-tauri/Info.plist` holds the usage texts).
+
+Headless checks (no window):
+
+```bash
+cd src-tauri
+cargo test --release --lib                                         # Rust unit tests
+cargo run --release --bin listen -- --live system --seconds 60     # capture + Whisper
+cargo run --release --bin bench -- <path to gemma-4-E2B-it.Q4_K_M.gguf>
+```
+
+Set `GHOST_LLAMA_LOGS=1` to see llama.cpp's own logs.
+
+## How it fits together
+
+The UI is unchanged: `src/main.tauri.tsx` installs `window.ghostAPI` from
+`src/platform/tauri.ts` (the adapter) before rendering, so components and
+hooks call the same API as on Electron. `vite.tauri.config.mts` builds the UI
+with that entry into `dist-tauri/`.
+
+| Piece | What |
+|------|------|
+| `src/platform/tauri.ts` | `GhostAPI` over Tauri commands and events. Ollama logic (local-URL check, cloud filter, stream parsing) stays in TypeScript; the built-in engine and audio go to Rust; unported features return an error |
+| `src/hooks/useNativeAudioGraph.ts` | Same shape as `useAudioGraph`, driven by `nativeAudio` events: segments arrive already transcribed and go through AudioCapture's usual queue (echo filter, Questions, Auto) |
+| `src-tauri/src/main.rs` | Commands: settings, `local_http` / `local_http_stream` (Ollama), built-in models + `builtin_chat`, `whisper_load`, `audio_start` / `audio_stop`, save dialog, clipboard, window actions |
+| `src-tauri/src/http.rs` | HTTP to localhost only (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`), no redirects, no proxy |
+| `src-tauri/src/engine.rs` / `gemma.rs` | In-process Gemma 4: one thread owns the model, prompt-prefix reuse, sampling, stop, idle unload; prompt format and reasoning parser |
+| `src-tauri/src/models.rs` | Gemma catalog, model folders, resumable huggingface.co downloads |
+| `src-tauri/src/capture.rs` | Microphone (`cpal`) and system audio (ScreenCaptureKit, macOS 13+) → 16 kHz mono per channel |
+| `src-tauri/src/segmenter.rs` / `listen.rs` | VAD (port of `src/lib/segmenter.ts`) → serial Whisper queue → `listen-event`s |
+| `src-tauri/src/whisper.rs` + `whisper.cpp/` | Vendored whisper.cpp 1.8.3 + a C shim, compiled by `build.rs` against llama.cpp's ggml |
+
+**One ggml for both.** whisper.cpp and llama.cpp each ship their own ggml,
+and linking both (`whisper-rs` + `llama-cpp-2`) fails with duplicate
+symbols. `build.rs` compiles whisper.cpp against the ggml `llama-cpp-sys-2`
+builds: one ggml, one Metal backend.
+
+**Why this works in Rust but not in Electron:** Electron routes `malloc`
+through Chromium's allocator, which aborts on llama.cpp's multi-GB buffers.
+A Tauri app uses the system WebView and the normal allocator.
+
+**macOS linking with Command Line Tools only:** `.cargo/config.toml` sets the
+deployment target to 13.0 (ScreenCaptureKit audio), and `build.rs` adds the
+Command Line Tools' Swift libraries to the link.
+
+## Measured (Linux VM, 4-core CPU, no GPU, Gemma 4 E2B Q4_K_M)
+
+| | |
+|---|---|
+| App memory, idle / Gemma E2B loaded / + Whisper base | 150 MB / 4.5 GB / 4.9 GB |
+| Model load (file in disk cache) | 1.8 s |
+| First text, first question / follow-up | 2.4 s / 0.3 s |
+| Generation | ~11.5 tokens/s (CPU only; much faster with Metal) |
+| Whisper base, English | 2–9x faster than real time |
+
+Checked in the window (WebKitGTK under Xvfb) with the React UI: chat with the
+built-in Gemma, live microphone transcription (virtual mic), Suggest reply
+from the transcript, Stop with the "Generate notes?" offer, settings saved.
+On a Mac (prototype): system audio, microphone and Both transcribed live.

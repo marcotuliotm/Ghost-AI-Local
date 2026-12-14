@@ -30,6 +30,8 @@ pub const DEFAULT_WHISPER: &str = "ggml-base.bin";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WhisperModel {
+    /// The id the UI uses (`src/lib/whisper.ts` WHISPER_MODELS)
+    pub id: &'static str,
     pub file: &'static str,
     pub label: &'static str,
     pub size: u64,
@@ -37,16 +39,26 @@ pub struct WhisperModel {
     pub english_only: bool,
 }
 
+const fn m(id: &'static str, file: &'static str, label: &'static str, size: u64, english_only: bool) -> WhisperModel {
+    WhisperModel { id, file, label, size, english_only }
+}
+
 pub const WHISPER_CATALOG: &[WhisperModel] = &[
-    WhisperModel { file: "ggml-tiny.bin", label: "Tiny (multilingual)", size: 77_691_713, english_only: false },
-    WhisperModel { file: "ggml-base.bin", label: "Base (multilingual)", size: 147_951_465, english_only: false },
-    WhisperModel { file: "ggml-base.en.bin", label: "Base (English)", size: 147_964_211, english_only: true },
-    WhisperModel { file: "ggml-small.bin", label: "Small (multilingual)", size: 487_601_967, english_only: false },
-    WhisperModel { file: "ggml-small.en.bin", label: "Small (English)", size: 487_614_201, english_only: true },
+    m("onnx-community/whisper-tiny", "ggml-tiny.bin", "Tiny (multilingual)", 77_691_713, false),
+    m("onnx-community/whisper-tiny.en", "ggml-tiny.en.bin", "Tiny (English)", 77_704_715, true),
+    m("onnx-community/whisper-base", "ggml-base.bin", "Base (multilingual)", 147_951_465, false),
+    m("onnx-community/whisper-base.en", "ggml-base.en.bin", "Base (English)", 147_964_211, true),
+    m("onnx-community/whisper-small", "ggml-small.bin", "Small (multilingual)", 487_601_967, false),
+    m("onnx-community/whisper-small.en", "ggml-small.en.bin", "Small (English)", 487_614_201, true),
 ];
 
+/// By the UI's id or by file name
+pub fn find(id_or_file: &str) -> Option<&'static WhisperModel> {
+    WHISPER_CATALOG.iter().find(|m| m.id == id_or_file || m.file == id_or_file)
+}
+
 pub fn catalog_entry(file: &str) -> Option<&'static WhisperModel> {
-    WHISPER_CATALOG.iter().find(|m| m.file == file)
+    find(file)
 }
 
 pub fn url(model: &WhisperModel) -> String {
@@ -92,8 +104,9 @@ impl Transcriber {
         Ok(Self { ctx, file, english_only })
     }
 
-    /// Transcribe 16 kHz mono audio. `language` is a code ("en", "pt") or
-    /// "auto"; `.en` models ignore it. Returns the text and the language used.
+    /// Transcribe 16 kHz mono audio. `language` is a code ("en") or a name
+    /// ("english", "portuguese" — what the UI stores) or "auto"; `.en` models
+    /// ignore it. Returns the text and the language used.
     pub fn transcribe(&mut self, audio: &[f32], language: &str) -> Result<(String, String), String> {
         // Whisper needs ≥ 1 s of audio; pad short phrases with silence
         let padded;
@@ -187,6 +200,8 @@ mod tests {
         for m in WHISPER_CATALOG {
             assert!(url(m).starts_with("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-"));
             assert_eq!(m.english_only, m.file.contains(".en."));
+            assert_eq!(m.english_only, m.id.ends_with(".en"));
+            assert_eq!(find(m.id).unwrap().file, m.file);
         }
     }
 }

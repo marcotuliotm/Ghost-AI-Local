@@ -1,0 +1,353 @@
+// window.ghostAPI on Tauri: the same interface the Electron preload exposes,
+// implemented over the Rust commands in src-tauri/src/main.rs. Loaded before
+// the app by src/main.tauri.tsx; the components don't know which shell runs.
+//
+// Ollama's protocol stays here in TypeScript (src/lib/ollama.ts, as in the
+// Electron main process); the Rust side only performs the HTTP, and only to a
+// local URL. Gemma 4 (built-in) and Whisper run in the Rust process.
+//
+// Not ported yet (stage 1): documents, session history, screenshots, speaker
+// separation, global shortcuts, tray, compact mode, window opacity. They
+// answer "not available" so the UI keeps working.
+
+import { invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import type { GhostAPI, NativeAudioEvent, OllamaMessage, StreamChunk, StreamResult } from '../types'
+import {
+  CLOUD_MODEL_ERROR,
+  REMOTE_OLLAMA_ERROR,
+  isCloudModel,
+  isEmbeddingModel,
+  isLocalOllamaUrl,
+  normalizeOllamaUrl,
+  parseStreamLine,
+  type OllamaTagModel,
+} from '../lib/ollama'
+import {
+  LLAMACPP_IMAGE_ERROR,
+  hasImages,
+  isLlamaCppModel,
+  llamaCppFileName,
+  llamaCppSupportsThinking,
+  toModelListEntry,
+  type LlamaCppInstalledModel,
+} from '../lib/llamacpp'
+
+export const NOT_AVAILABLE = 'Not available in the Tauri version yet.'
+
+// --- events: one Tauri listener per event, fanned out to subscribers ---
+
+type Handler<T> = (payload: T) => void
+
+function channel<T>(event: string) {
+  const handlers = new Set<Handler<T>>()
+  let ready: Promise<UnlistenFn> | null = null
+  const subscribe = (handler: Handler<T>) => {
+    ready ??= listen<T>(event, e => handlers.forEach(h => h(e.payload)))
+    handlers.add(handler)
+    return () => { handlers.delete(handler) }
+  }
+  // Make sure the Tauri listener exists before a request starts emitting
+  const whenListening = async () => {
+    ready ??= listen<T>(event, e => handlers.forEach(h => h(e.payload)))
+    await ready
+  }
+  return { subscribe, whenListening }
+}
+
+const streamChunks = channel<StreamChunk>('builtin-chunk')
+const httpLines = channel<{ requestId: string; line: string }>('http-line')
+const llamaProgress = channel<{ id: string; downloaded: number; total: number }>('llamacpp-progress')
+const whisperProgress = channel<{ status: string; message: string; progress: number; model?: string }>('whisper-progress')
+const listenEvents = channel<NativeAudioEvent>('listen-event')
+// Ollama chunks are parsed here and handed to the same subscribers as the built-in ones
+const chunkSubscribers = new Set<Handler<StreamChunk>>()
+streamChunks.subscribe(chunk => chunkSubscribers.forEach(h => h(chunk)))
+
+// --- Ollama over the app's local-only HTTP ---
+
+interface HttpResponse { ok: boolean; status: number; body: string; error?: string }
+
+// Names of cloud models seen in the last /api/tags (requests to them are refused)
+let cloudModelNames = new Set<string>()
+let embeddingModelNames: string[] = []
+
+function blockedOllamaRequest(baseUrl: unknown, model: unknown): string | null {
+  if (!isLocalOllamaUrl(baseUrl)) return REMOTE_OLLAMA_ERROR
+  if (typeof model === 'string' && (isCloudModel(model) || cloudModelNames.has(model))) return CLOUD_MODEL_ERROR
+  return null
+}
+
+function ollamaError(status: number, body: string): string {
+  let msg = body
+  try { msg = JSON.parse(body).error || body } catch {}
+  return `Ollama ${status}: ${msg || 'request failed'}`
+}
+
+async function ollamaStatus(baseUrl: string) {
+  if (!isLocalOllamaUrl(baseUrl)) return { connected: false, models: [], error: REMOTE_OLLAMA_ERROR }
+  const res = await invoke<HttpResponse>('local_http', { url: `${normalizeOllamaUrl(baseUrl)}/api/tags`, method: 'GET', timeoutMs: 3000 })
+  if (!res.ok) return { connected: false, models: [] }
+  try {
+    const data = JSON.parse(res.body)
+    const all: OllamaTagModel[] = Array.isArray(data.models) ? data.models : []
+    cloudModelNames = new Set(all.filter(m => isCloudModel(m)).map(m => m.name))
+    const local = all.filter(m => !isCloudModel(m))
+    embeddingModelNames = local.filter(m => isEmbeddingModel(m)).map(m => m.name)
+    return { connected: true, models: local.filter(m => !isEmbeddingModel(m)) as any[], embeddingModels: embeddingModelNames }
+  } catch {
+    return { connected: false, models: [] }
+  }
+}
+
+async function builtInModels() {
+  try {
+    const list = await invoke<{ installed: LlamaCppInstalledModel[] }>('builtin_list')
+    return list.installed.map(toModelListEntry)
+  } catch {
+    return []
+  }
+}
+
+// --- built-in engine (Gemma 4 in the app process) ---
+
+function builtInRequest(model: string, messages: OllamaMessage[], think: boolean | undefined) {
+  const fileName = llamaCppFileName(model)
+  if (!fileName) throw new Error('Unknown built-in model')
+  if (hasImages(messages)) throw new Error(LLAMACPP_IMAGE_ERROR)
+  return {
+    fileName,
+    messages: messages.map(m => ({ role: m.role, content: m.content })),
+    think: think !== false && llamaCppSupportsThinking(fileName),
+  }
+}
+
+// --- window dragging: the toolbar (and .drag-region) moves the window ---
+// Electron did this with -webkit-app-region; WebKit ignores it. Like the CSS
+// (`* { no-drag }`), only the region element itself drags, not its controls.
+function installWindowDragging() {
+  document.addEventListener('mousedown', e => {
+    if (e.button !== 0 || !(e.target instanceof Element)) return
+    if (!e.target.matches('.toolbar, .drag-region')) return
+    e.preventDefault()
+    void getCurrentWindow().startDragging()
+  })
+}
+
+const noUnsubscribe = () => () => {}
+
+export const tauriGhostAPI: GhostAPI = {
+  async ollamaChat(payload) {
+    if (isLlamaCppModel(payload.model)) {
+      try {
+        const req = builtInRequest(payload.model, payload.messages, payload.think)
+        const res = await invoke<StreamResult>('builtin_chat', {
+          requestId: crypto.randomUUID(), ...req, numCtx: payload.options?.num_ctx, stream: false,
+        })
+        return res.success
+          ? { success: true, message: { role: 'assistant' as const, content: res.content ?? '' } }
+          : { success: false, error: res.error }
+      } catch (err: any) {
+        return { success: false, error: err?.message ?? String(err) }
+      }
+    }
+    const blocked = blockedOllamaRequest(payload.baseUrl, payload.model)
+    if (blocked) return { success: false, error: blocked }
+    const res = await invoke<HttpResponse>('local_http', {
+      url: `${normalizeOllamaUrl(payload.baseUrl)}/api/chat`,
+      method: 'POST',
+      body: JSON.stringify({
+        model: payload.model,
+        messages: payload.messages,
+        stream: false,
+        ...(payload.think !== undefined ? { think: payload.think } : {}),
+        ...(payload.options ? { options: payload.options } : {}),
+      }),
+    })
+    if (res.error) return { success: false, error: res.error }
+    if (!res.ok) return { success: false, error: ollamaError(res.status, res.body) }
+    try {
+      return { success: true, message: JSON.parse(res.body).message }
+    } catch {
+      return { success: false, error: 'Unexpected response from Ollama' }
+    }
+  },
+
+  async ollamaChatStream(payload) {
+    const { requestId } = payload
+    if (isLlamaCppModel(payload.model)) {
+      try {
+        const req = builtInRequest(payload.model, payload.messages, payload.think)
+        await streamChunks.whenListening()
+        return await invoke<StreamResult>('builtin_chat', { requestId, ...req, numCtx: payload.options?.num_ctx, stream: true })
+      } catch (err: any) {
+        return { success: false, error: err?.message ?? String(err) }
+      }
+    }
+    const blocked = blockedOllamaRequest(payload.baseUrl, payload.model)
+    if (blocked) return { success: false, error: blocked }
+
+    let content = ''
+    let thinking = ''
+    let doneReason: string | undefined
+    let streamError: string | undefined
+    const unsubscribe = httpLines.subscribe(({ requestId: id, line: raw }) => {
+      if (id !== requestId || streamError) return
+      const line = parseStreamLine(raw)
+      if (!line) return
+      if (line.error) {
+        streamError = line.error
+        void invoke('stream_abort', { requestId })
+        return
+      }
+      if (line.doneReason) doneReason = line.doneReason
+      if (!line.content && !line.thinking) return
+      content += line.content
+      thinking += line.thinking
+      const chunk = { requestId, content: line.content, thinking: line.thinking }
+      chunkSubscribers.forEach(h => h(chunk))
+    })
+    try {
+      await httpLines.whenListening()
+      const res = await invoke<{ ok: boolean; status: number; body: string; aborted: boolean; error?: string }>('local_http_stream', {
+        requestId,
+        url: `${normalizeOllamaUrl(payload.baseUrl)}/api/chat`,
+        body: JSON.stringify({
+          model: payload.model,
+          messages: payload.messages,
+          stream: true,
+          ...(payload.think === false ? { think: false } : {}),
+          ...(payload.options ? { options: payload.options } : {}),
+        }),
+      })
+      if (streamError) return { success: false, error: streamError, content, thinking }
+      if (res.aborted) return { success: true, aborted: true, content, thinking }
+      if (res.error) return { success: false, error: res.error, content, thinking }
+      if (!res.ok) return { success: false, error: ollamaError(res.status, res.body), content, thinking }
+      return { success: true, content, thinking, doneReason }
+    } finally {
+      unsubscribe()
+    }
+  },
+
+  async ollamaAbort(requestId) {
+    return { aborted: await invoke<boolean>('stream_abort', { requestId }) }
+  },
+
+  async ollamaStatus(baseUrl) {
+    const [status, builtIn] = await Promise.all([ollamaStatus(baseUrl), builtInModels()])
+    return {
+      ...status,
+      connected: status.connected || builtIn.length > 0,
+      models: [...status.models, ...builtIn],
+      ollamaConnected: status.connected,
+    }
+  },
+
+  llamaCppList: () => invoke('builtin_list'),
+  llamaCppDownload: async id => {
+    await llamaProgress.whenListening()
+    return invoke('builtin_download', { id })
+  },
+  llamaCppCancel: id => invoke('builtin_cancel', { id }),
+  llamaCppDelete: fileName => invoke('builtin_delete', { fileName }),
+  onLlamaCppProgress: cb => llamaProgress.subscribe(cb),
+
+  // Session history: not ported yet (nothing is saved)
+  sessionsStatus: async () => ({ encrypted: false }),
+  sessionsSave: async () => ({ success: false, error: NOT_AVAILABLE }),
+  sessionsSearch: async () => ({ sessions: [] }),
+  sessionsGet: async () => ({ session: null }),
+  sessionsDelete: async () => ({ success: true }),
+  sessionsDeleteAll: async () => ({ success: true }),
+
+  // Documents: not ported yet
+  docsList: async () => ({ docs: [] }),
+  docsAdd: async () => ({ added: [], errors: [{ name: 'Documents', error: NOT_AVAILABLE }] }),
+  docsRemove: async () => ({ docs: [] }),
+  docsSetEnabled: async () => ({ docs: [] }),
+  docsReindex: async () => ({ reindexed: 0, error: NOT_AVAILABLE }),
+  docsSearch: async () => ({ chunks: [] }),
+
+  // Screenshots: not ported yet
+  captureScreenshot: async () => null,
+  captureScreenshotCrop: async () => null,
+
+  minimizeWindow: () => { void invoke('window_action', { action: { action: 'minimize' } }) },
+  closeWindow: () => { void invoke('window_action', { action: { action: 'close' } }) },
+  setIgnoreMouse: ignore => { void invoke('window_action', { action: { action: 'ignoreMouse', value: ignore } }) },
+  moveWindow: () => {},
+  resizeWindow: () => {},
+  setOpacity: () => {},
+  setContentProtection: enabled => { void invoke('window_action', { action: { action: 'contentProtection', value: enabled } }) },
+  setCompactMode: () => {},
+
+  // The native capture asks macOS for permission when it starts
+  getScreenPermission: async () => ({ status: 'unknown' }),
+  openPrivacySettings: async () => ({ opened: false }),
+
+  shortcutsUpdate: async () => ({ failed: [] }),
+  suspendShortcuts: () => {},
+
+  requestMicPermission: async () => ({ granted: true }),
+  getMicStatus: async () => ({ status: 'unknown' }),
+
+  whisperLoad: async model => {
+    await whisperProgress.whenListening()
+    return invoke('whisper_load', { model })
+  },
+  // Transcription happens in the Rust capture pipeline (nativeAudio)
+  whisperTranscribe: async () => ({ success: false, error: 'Transcription runs in the native audio pipeline' }),
+  whisperStatus: () => invoke('whisper_status'),
+  onWhisperProgress: cb => whisperProgress.subscribe(cb),
+
+  // Speaker separation: not ported yet (system audio is labeled "Other")
+  embedLoad: async () => ({ status: 'error', error: NOT_AVAILABLE }),
+  embedSpeaker: async () => ({ success: false, error: NOT_AVAILABLE }),
+  embedStatus: async () => ({ status: 'idle' }),
+  onEmbedProgress: noUnsubscribe,
+
+  saveConversation: payload => invoke('save_text_file', {
+    content: payload.content,
+    suggestedName: payload.suggestedName,
+    format: payload.format ?? 'txt',
+    title: payload.title,
+  }),
+
+  settingsLoad: () => invoke('settings_load'),
+  settingsSave: settings => invoke('settings_save', { settings }),
+
+  copyText: text => invoke('copy_text', { text }),
+
+  onStreamChunk: cb => {
+    chunkSubscribers.add(cb)
+    return () => { chunkSubscribers.delete(cb) }
+  },
+  // Shortcuts and tray: not ported yet
+  onScreenshotCaptured: noUnsubscribe,
+  onFocusInput: noUnsubscribe,
+  onOpenSettings: noUnsubscribe,
+  onOverlayVisibility: noUnsubscribe,
+  onToggleCompact: noUnsubscribe,
+
+  // Capture + Whisper in the app process (see useNativeAudioGraph)
+  nativeAudio: {
+    start: async opts => {
+      await listenEvents.whenListening()
+      await invoke('audio_start', {
+        source: opts.source,
+        language: opts.language,
+        model: opts.model,
+        maxSegmentSeconds: opts.maxSegmentSeconds,
+      })
+    },
+    stop: () => invoke('audio_stop'),
+    onEvent: cb => listenEvents.subscribe(cb),
+  },
+}
+
+export function installTauriGhostAPI() {
+  ;(window as any).ghostAPI = tauriGhostAPI
+  installWindowDragging()
+}

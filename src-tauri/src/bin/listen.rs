@@ -15,12 +15,12 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ghost_gemma::capture::{Capture, Source};
-use ghost_gemma::engine::{rss_mb, ChatRequest, Engine, Event, DEFAULT_CONTEXT};
-use ghost_gemma::gemma::Message;
-use ghost_gemma::listen::{Channel, ListenEvent, Pipeline, SAMPLE_RATE};
-use ghost_gemma::models::download_file;
-use ghost_gemma::whisper::{self, catalog_entry, resample_to_16k, DEFAULT_WHISPER};
+use ghost_ai::capture::{Capture, Source};
+use ghost_ai::engine::{rss_mb, ChatRequest, Engine, Event, DEFAULT_CONTEXT};
+use ghost_ai::gemma::Message;
+use ghost_ai::listen::{Channel, ListenEvent, Pipeline, SAMPLE_RATE};
+use ghost_ai::models::download_file;
+use ghost_ai::whisper::{self, catalog_entry, resample_to_16k, DEFAULT_WHISPER};
 
 fn arg(name: &str) -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
@@ -28,7 +28,7 @@ fn arg(name: &str) -> Option<String> {
 }
 
 fn app_data() -> PathBuf {
-    dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("com.ghost-ai.gemma-prototype")
+    dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("com.ghost-ai.app")
 }
 
 fn whisper_model(name: &str) -> Result<PathBuf, String> {
@@ -75,10 +75,10 @@ fn main() -> Result<(), String> {
     let transcript: Arc<Mutex<Vec<String>>> = Arc::default();
     let (done_tx, done_rx) = mpsc::channel::<()>();
     let t = transcript.clone();
-    let sink: ghost_gemma::listen::EventSink = Arc::new(move |e: ListenEvent| match e {
+    let sink: ghost_ai::listen::EventSink = Arc::new(move |e: ListenEvent| match e {
         ListenEvent::Loading => eprintln!("Loading Whisper…"),
         ListenEvent::Listening { model, load_ms } => eprintln!("Whisper {model} ready in {load_ms} ms"),
-        ListenEvent::Segment { channel, text, language, audio_ms, transcribe_ms, queued } => {
+        ListenEvent::Segment { channel, text, language, audio_ms, transcribe_ms, queued, .. } => {
             println!(
                 "{}: {text}    [{language}, {:.1}s audio, {transcribe_ms} ms, {:.0}x real time{}]",
                 label(channel),

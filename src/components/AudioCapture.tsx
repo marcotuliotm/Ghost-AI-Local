@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { useWhisper } from '../hooks/useWhisper'
 import { useAudioGraph, type AudioSource } from '../hooks/useAudioGraph'
+import { useNativeAudioGraph } from '../hooks/useNativeAudioGraph'
 import { useTranscriptionQueue, type QueuedSegment } from '../hooks/useTranscriptionQueue'
 import { useDiarization } from '../hooks/useDiarization'
 import { useAutoSend } from '../hooks/useAutoSend'
@@ -19,6 +20,7 @@ import {
 import { EchoFilter } from '../lib/echo'
 import { isQuestion, QUESTION_COOLDOWN_MS } from '../lib/questions'
 import { transcriptTail } from '../lib/context'
+import { DEFAULT_TRANSCRIPTION_LANGUAGE, DEFAULT_WHISPER_MODEL } from '../lib/whisper'
 import { fileStamp, suggestFilename } from '../lib/filename'
 
 interface AudioCaptureProps {
@@ -78,6 +80,15 @@ function speakerChipClass(label: string): string {
  * (You / A / B / C) → labeled transcript. useAutoSend and the Questions mode
  * send excerpts to the parent for reply suggestions.
  */
+// Tauri captures and transcribes in the app process (window.ghostAPI.nativeAudio);
+// Electron uses the Web Audio graph + Whisper over IPC. The API never changes at
+// runtime, so the same hook runs on every render.
+function useCaptureGraph(opts: Parameters<typeof useNativeAudioGraph>[1]) {
+  const native = window.ghostAPI?.nativeAudio
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  return native ? useNativeAudioGraph(native, opts) : useAudioGraph(opts)
+}
+
 export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNotes, onTranscriptChange, isConnected, canLoadWhisper = true, settings }: AudioCaptureProps) {
   const [audioSource, setAudioSource] = useState<AudioSource>('system')
   const [segments, setSegments] = useState<TranscriptSegment[]>([])
@@ -128,11 +139,15 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   }, [])
 
   // Transcribe one closed speech segment and attribute it to a speaker.
-  const processSegment = useCallback(async ({ channel, audio, sampleRate, endedAt }: QueuedSegment) => {
-    if (!hasAudioEnergy(audio)) return
-
-    const resampled = await resampleTo16kHz(audio, sampleRate)
-    const text = await transcribe(resampled)
+  const processSegment = useCallback(async ({ channel, audio, sampleRate, endedAt, text: nativeText }: QueuedSegment) => {
+    let resampled = audio
+    let text = nativeText?.trim()
+    // Segments from the native pipeline (Tauri) arrive already transcribed
+    if (nativeText === undefined) {
+      if (!hasAudioEnergy(audio)) return
+      resampled = await resampleTo16kHz(audio, sampleRate)
+      text = await transcribe(resampled)
+    }
     if (!text || text.length === 0 || isHallucination(text)) return
 
     // Both mode without headphones: the mic also hears the speakers. Drop mic
@@ -170,7 +185,12 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   }, [transcribe, diarization.labelFor, updateSegments])
 
   const queue = useTranscriptionQueue(processSegment)
-  const graph = useAudioGraph({ onSegment: queue.enqueue, maxSegmentSeconds: settings.transcriptionInterval })
+  const graph = useCaptureGraph({
+    onSegment: queue.enqueue,
+    maxSegmentSeconds: settings.transcriptionInterval,
+    whisperModel: settings.whisperModel ?? DEFAULT_WHISPER_MODEL,
+    language: settings.transcriptionLanguage ?? DEFAULT_TRANSCRIPTION_LANGUAGE,
+  })
   const { status, errorMsg, setErrorMsg, audioLevel, duration, streamDied } = graph
   const isTranscribing = queue.isTranscribing
 
@@ -234,7 +254,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   }, [whisperStatus, audioSource, graph.start, queue.clear, resetTranscript, setErrorMsg])
 
   const handleStop = useCallback(async () => {
-    graph.stop()
+    await graph.stop()
     // Transcribe the phrase in progress plus anything still queued
     await queue.drain()
     graph.finish()
@@ -514,7 +534,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
           </>
         )}
 
-        {status === 'error' && errorMsg && (
+        {(status === 'error' || status === 'listening') && errorMsg && (
           <span className="text-subhead text-ghost-warning truncate flex-1">{errorMsg}</span>
         )}
 

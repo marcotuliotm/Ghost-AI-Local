@@ -51,3 +51,8 @@ out/
 
 # llama-server built by `npm run llama-server`
 vendor/
+
+# Tauri app
+src-tauri/target/
+src-tauri/gen/
+dist-tauri/

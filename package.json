@@ -14,7 +14,12 @@
     "start": "vite",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "tauri": "tauri",
+    "tauri:renderer": "vite --config vite.tauri.config.mts",
+    "tauri:renderer:build": "tsc && vite build --config vite.tauri.config.mts",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
   },
   "build": {
     "appId": "com.ghost-ai.app",
@@ -50,6 +55,7 @@
   },
   "dependencies": {
     "@huggingface/transformers": "^4.2.0",
+    "@tauri-apps/api": "2.13.0",
     "electron-store": "^8.2.0",
     "react-markdown": "^10.1.0",
     "rehype-highlight": "^7.0.2",
@@ -57,6 +63,7 @@
     "unpdf": "^1.8.1"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",

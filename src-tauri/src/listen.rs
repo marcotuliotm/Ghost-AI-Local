@@ -48,6 +48,8 @@ pub enum ListenEvent {
         transcribe_ms: u128,
         /// segments waiting behind this one
         queued: usize,
+        /// when the phrase ended (ms since the epoch; echo matching in Both mode)
+        ended_at: u64,
     },
     /// A segment was dropped (queue full) or filtered
     Skipped { channel: Channel, reason: String },
@@ -58,7 +60,7 @@ pub enum ListenEvent {
 pub type EventSink = Arc<dyn Fn(ListenEvent) + Send + Sync>;
 
 struct Queue {
-    items: Mutex<(VecDeque<(Channel, Vec<f32>)>, bool)>, // (segments, finished)
+    items: Mutex<(VecDeque<(Channel, Vec<f32>, u64)>, bool)>, // (segments + end time, finished)
     ready: Condvar,
 }
 
@@ -131,11 +133,11 @@ impl Pipeline {
     fn enqueue(&self, channel: Channel, segment: Vec<f32>) {
         let mut items = self.queue.items.lock().unwrap();
         if items.0.len() >= MAX_QUEUED {
-            if let Some((c, _)) = items.0.pop_front() {
+            if let Some((c, _, _)) = items.0.pop_front() {
                 (self.sink)(ListenEvent::Skipped { channel: c, reason: "transcription falling behind".into() });
             }
         }
-        items.0.push_back((channel, segment));
+        items.0.push_back((channel, segment, now_ms()));
         self.queue.ready.notify_one();
     }
 
@@ -159,6 +161,10 @@ impl Pipeline {
         }
         (self.sink)(ListenEvent::Stopped);
     }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
 fn transcribe_loop(model: PathBuf, language: String, queue: Arc<Queue>, sink: EventSink) {
@@ -192,7 +198,7 @@ fn transcribe_loop(model: PathBuf, language: String, queue: Arc<Queue>, sink: Ev
                 items = queue.ready.wait(items).unwrap();
             }
         };
-        let Some((channel, audio)) = next else { return };
+        let Some((channel, audio, ended_at)) = next else { return };
 
         let rms = (audio.iter().map(|x| x * x).sum::<f32>() / audio.len().max(1) as f32).sqrt();
         if rms < MIN_SEGMENT_RMS {
@@ -211,6 +217,7 @@ fn transcribe_loop(model: PathBuf, language: String, queue: Arc<Queue>, sink: Ev
                 audio_ms: (audio.len() as u128 * 1000) / SAMPLE_RATE as u128,
                 transcribe_ms: t.elapsed().as_millis(),
                 queued,
+                ended_at,
             }),
             Err(message) => sink(ListenEvent::Error { message }),
         }

@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn lists_ggufs_once_across_folders() {
-        let base = std::env::temp_dir().join(format!("ghost-gemma-test-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("ghost-ai-test-{}", std::process::id()));
         let (a, b) = (base.join("a"), base.join("b"));
         fs::create_dir_all(&a).unwrap();
         fs::create_dir_all(&b).unwrap();

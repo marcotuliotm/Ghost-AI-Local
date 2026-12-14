@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
-use ghost_gemma::engine::{rss_mb, ChatRequest, Engine, Event, Stats};
-use ghost_gemma::gemma::Message;
+use ghost_ai::engine::{rss_mb, ChatRequest, Engine, Event, Stats};
+use ghost_ai::gemma::Message;
 
 fn msg(role: &str, content: &str) -> Message {
     Message { role: role.into(), content: content.into() }
