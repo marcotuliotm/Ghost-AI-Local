@@ -1,0 +1,5 @@
+# ScreenCaptureKit audio needs macOS 13. Without this, Rust targets macOS 11
+# and the Swift bridge (built for 12.3+) doesn't link or load. Ignored
+# on other systems.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "13.0"

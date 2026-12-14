@@ -1,9 +1,40 @@
 use std::env;
 use std::path::PathBuf;
+use std::process::Command;
 
 fn main() {
     build_whisper();
+    link_swift_runtime();
     tauri_build::build()
+}
+
+/// The ScreenCaptureKit crate has a Swift bridge that needs the toolchain's
+/// Swift compatibility libraries (libswiftCompatibility56.a, …) at link time.
+/// The crate only adds the full-Xcode path; with just the Command Line Tools
+/// the link fails with `__swift_FORCE_LOAD_$_swiftCompatibility56`. Ask xcrun
+/// where `swiftc` is and add its `lib/swift/macosx`, which exists in both.
+fn link_swift_runtime() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        return;
+    }
+    let Ok(out) = Command::new("xcrun").args(["--sdk", "macosx", "--find", "swiftc"]).output() else {
+        println!("cargo:warning=xcrun not found: install the Xcode Command Line Tools (xcode-select --install)");
+        return;
+    };
+    if !out.status.success() {
+        println!("cargo:warning=xcrun could not find swiftc: run xcode-select --install");
+        return;
+    }
+    let swiftc = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+    // <toolchain>/usr/bin/swiftc → <toolchain>/usr/lib/swift/macosx
+    if let Some(usr) = swiftc.parent().and_then(|bin| bin.parent()) {
+        let dir = usr.join("lib/swift/macosx");
+        if dir.is_dir() {
+            println!("cargo:rustc-link-search=native={}", dir.display());
+        } else {
+            println!("cargo:warning=Swift libraries not found at {}", dir.display());
+        }
+    }
 }
 
 /// Compile whisper.cpp (vendored in `whisper.cpp/`, v1.8.3) against the ggml

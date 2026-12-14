@@ -86,7 +86,11 @@ the test below.
 ## Run it (macOS)
 
 Requirements: Rust (`curl https://sh.rustup.rs -sSf | sh`), Xcode Command Line
-Tools and `brew install cmake`. llama.cpp is built from source on the first
+Tools (`xcode-select --install`; the full Xcode isn't needed) and
+`brew install cmake`. `.cargo/config.toml` sets the macOS deployment target to
+13.0 (ScreenCaptureKit audio), and `build.rs` adds the Command Line Tools'
+Swift libraries to the link, which the ScreenCaptureKit crate only looks for in
+a full Xcode. llama.cpp is built from source on the first
 build, which takes a few minutes.
 
 ```bash
