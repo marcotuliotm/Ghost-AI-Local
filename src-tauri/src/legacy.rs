@@ -74,23 +74,36 @@ pub fn decrypt(data: &[u8], password: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The Electron app's safeStorage passwords from the Keychain (macOS asks the
-/// user before handing over another app's item). Any account matches.
+/// user before handing over another app's item). Any account matches: the
+/// accounts are listed first (macOS refuses to return the data of every
+/// match in one search), then each password is read on its own.
 #[cfg(target_os = "macos")]
 pub fn keychain_passwords() -> Vec<Vec<u8>> {
-    use security_framework::item::{ItemClass, ItemSearchOptions, Limit, SearchResult};
+    use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
+    use security_framework::passwords::get_generic_password;
     let mut out = Vec::new();
     for service in KEYCHAIN_SERVICES {
         let found = ItemSearchOptions::new()
             .class(ItemClass::generic_password())
             .service(service)
-            .load_data(true)
+            .load_attributes(true)
             .limit(Limit::All)
             .search();
-        for result in found.unwrap_or_default() {
-            if let SearchResult::Data(data) = result {
-                if !out.contains(&data) {
-                    out.push(data);
+        let accounts: Vec<String> = match found {
+            Ok(items) => items.iter().filter_map(|i| i.simplify_dict()?.get("acct").cloned()).collect(),
+            Err(e) => {
+                eprintln!("[import] Keychain \"{service}\": {e}");
+                Vec::new()
+            }
+        };
+        for account in accounts {
+            match get_generic_password(service, &account) {
+                Ok(password) if !out.contains(&password) => {
+                    eprintln!("[import] Keychain \"{service}\" / \"{account}\": password read");
+                    out.push(password)
                 }
+                Ok(_) => {}
+                Err(e) => eprintln!("[import] Keychain \"{service}\" / \"{account}\": {e}"),
             }
         }
     }

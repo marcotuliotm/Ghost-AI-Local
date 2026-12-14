@@ -63,7 +63,8 @@ export interface GhostAPI {
   // Tauri only: sessions saved by the Electron app (encrypted with its key)
   sessionsLegacy?: {
     count: () => Promise<number>
-    import: () => Promise<{ imported: number; failed: number; error?: string }>
+    // keyFound: the Electron version's key was read from the Keychain
+    import: () => Promise<{ imported: number; failed: number; keyFound?: boolean; error?: string }>
   }
 
   // Documents: the user's files for local retrieval (stored in userData/documents)

@@ -107,10 +107,12 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
     setImporting(true)
     setImportResult(null)
     try {
-      const { imported, failed, error } = await legacy.import()
+      const { imported, failed, keyFound, error } = await legacy.import()
       const parts = [
         `Imported ${imported} session${imported === 1 ? '' : 's'}.`,
-        failed > 0 && `${failed} couldn't be read (the Electron version's key wasn't available).`,
+        failed > 0 && (keyFound === false
+          ? `${failed} couldn't be read: the Electron version's key wasn't found in the Keychain (or access was denied).`
+          : `${failed} couldn't be decrypted with the Electron version's key.`),
         error,
       ].filter(Boolean)
       setImportResult({ text: parts.join(' '), error: Boolean(error) || (failed > 0 && imported === 0) })

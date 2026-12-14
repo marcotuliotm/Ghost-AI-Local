@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const files = new Map<string, string>()
 let index: string | null = null
 let picked: { canceled: boolean; files: unknown[] } = { canceled: true, files: [] }
-let legacy: { sessions: { id: string; data: string }[]; failed: number } = { sessions: [], failed: 0 }
+let legacy: { sessions: { id: string; data: string }[]; failed: number; keyFound?: boolean } = { sessions: [], failed: 0 }
 let legacyDone: string[] = []
 const invoke = vi.fn(async (cmd: string, args: any = {}) => {
   switch (cmd) {
@@ -79,9 +79,10 @@ describe('TauriSessionStore: importing the Electron app\'s sessions', () => {
         { id: '2b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2b', data: 'not json' },
       ],
       failed: 1,
+      keyFound: true,
     }
     expect(await store.legacyCount()).toBe(4)
-    expect(await store.importLegacy()).toEqual({ imported: 1, failed: 2 })
+    expect(await store.importLegacy()).toEqual({ imported: 1, failed: 2, keyFound: true })
     expect(files.get(ID)).not.toContain('data:x')
     expect((await store.get(kept))?.title).toBe('Already here')
     expect((await store.search('')).map(s => s.id).sort()).toEqual([ID, kept].sort())

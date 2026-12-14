@@ -105,14 +105,14 @@ describe('HistoryPanel turning saving on', () => {
 describe('HistoryPanel importing the Electron version\'s sessions (Tauri)', () => {
   it('should offer the import when there are sessions and report the result', async () => {
     const count = vi.fn().mockResolvedValueOnce(3).mockResolvedValue(0)
-    const importSessions = vi.fn().mockResolvedValue({ imported: 2, failed: 1 })
+    const importSessions = vi.fn().mockResolvedValue({ imported: 2, failed: 1, keyFound: false })
     window.ghostAPI.sessionsLegacy = { count, import: importSessions }
     window.ghostAPI.sessionsSearch = vi.fn().mockResolvedValue({ sessions: [] })
     setup()
     expect(await screen.findByText(/3 sessions saved by the Electron version/)).toBeInTheDocument()
     window.ghostAPI.sessionsSearch = vi.fn().mockResolvedValue({ sessions: [summary()] })
     fireEvent.click(screen.getByText('Import'))
-    expect(await screen.findByText(/Imported 2 sessions\. 1 couldn't be read/)).toBeInTheDocument()
+    expect(await screen.findByText(/Imported 2 sessions\. 1 couldn't be read: the Electron version's key wasn't found/)).toBeInTheDocument()
     expect(await screen.findByText('Budget call')).toBeInTheDocument()
     expect(screen.queryByTestId('legacy-import')).not.toBeInTheDocument()
   })

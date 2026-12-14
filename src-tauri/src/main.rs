@@ -682,6 +682,7 @@ async fn sessions_legacy_read(app: AppHandle) -> Value {
     tauri::async_runtime::spawn_blocking(move || {
         let encrypted = files.iter().any(|(_, p)| std::fs::read_to_string(p).map(|t| t.contains("\"encrypted\"")).unwrap_or(false));
         let passwords = if encrypted { legacy::keychain_passwords() } else { Vec::new() };
+        eprintln!("[import] {} Electron session file(s), {} key(s) found", files.len(), passwords.len());
         let mut sessions = Vec::new();
         let mut failed = 0;
         for (id, path) in &files {
@@ -690,7 +691,10 @@ async fn sessions_legacy_read(app: AppHandle) -> Value {
                 None => failed += 1,
             }
         }
-        json!({ "sessions": sessions, "failed": failed })
+        if failed > 0 {
+            eprintln!("[import] {failed} file(s) couldn't be read");
+        }
+        json!({ "sessions": sessions, "failed": failed, "keyFound": !passwords.is_empty() })
     })
     .await
     .unwrap_or_else(|e| json!({ "sessions": [], "failed": 0, "error": e.to_string() }))

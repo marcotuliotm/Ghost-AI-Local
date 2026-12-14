@@ -83,9 +83,9 @@ export class TauriSessionStore {
    * save. Sessions already here are kept as they are. Imported ids are
    * remembered, so deleting one here doesn't bring it back on the next import.
    */
-  async importLegacy(): Promise<{ imported: number; failed: number; error?: string }> {
+  async importLegacy(): Promise<{ imported: number; failed: number; keyFound?: boolean; error?: string }> {
     await this.load()
-    const res = await invoke<{ sessions: { id: string; data: string }[]; failed: number; error?: string }>('sessions_legacy_read')
+    const res = await invoke<{ sessions: { id: string; data: string }[]; failed: number; keyFound?: boolean; error?: string }>('sessions_legacy_read')
     let imported = 0
     let failed = res.failed ?? 0
     let error = res.error
@@ -115,7 +115,7 @@ export class TauriSessionStore {
       imported++
     }
     if (done.length > 0) await invoke('sessions_legacy_done', { ids: done })
-    return { imported, failed, ...(error ? { error } : {}) }
+    return { imported, failed, ...(res.keyFound === undefined ? {} : { keyFound: res.keyFound }), ...(error ? { error } : {}) }
   }
 
   async deleteAll() {
