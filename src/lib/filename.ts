@@ -22,19 +22,18 @@ export function sanitizeFilename(raw: string): string {
 }
 
 /**
- * Ask Ollama for a 2-4 word file name describing `text` (a `what` like
- * "conversation" or "meeting" steers the wording). Returns null when Ollama is
- * unreachable or the reply is unusable, so callers keep their timestamp name.
+ * Ask the model for a 2-4 word file name describing `text` (a `what` like
+ * "conversation" or "meeting" steers the wording). Returns null when the model is
+ * available or the reply is unusable, so callers keep their timestamp name.
  */
 export async function suggestFilename(
-  settings: Pick<Settings, 'selectedModel' | 'ollamaBaseUrl'>,
+  settings: Pick<Settings, 'selectedModel'>,
   text: string,
   what: string,
 ): Promise<string | null> {
   try {
-    const result = await window.ghostAPI.ollamaChat({
+    const result = await window.ghostAPI.chat({
       model: settings.selectedModel,
-      baseUrl: settings.ollamaBaseUrl,
       // A file name needs no reasoning; on thinking models this takes ~1s instead of minutes
       think: false,
       messages: [
@@ -53,20 +52,19 @@ export async function suggestFilename(
 }
 
 /**
- * Ask Ollama for a short title saying what a session is about, in the
- * conversation's language (`source` from `titleSource`). Null when Ollama is
- * unreachable or the reply is unusable, so the session keeps its quick title.
+ * Ask the model for a short title saying what a session is about, in the
+ * conversation's language (`source` from `titleSource`). Null when no model is
+ * available or the reply is unusable, so the session keeps its quick title.
  */
 export async function suggestSessionTitle(
-  ollama: { model: string; baseUrl: string; contextLength: number },
+  llm: { model: string; contextLength: number },
   source: string,
 ): Promise<string | null> {
   try {
-    const result = await window.ghostAPI.ollamaChat({
-      model: ollama.model,
-      baseUrl: ollama.baseUrl,
-      // Same window as the chat, so Ollama doesn't reload the model for this call
-      options: { num_ctx: ollama.contextLength },
+    const result = await window.ghostAPI.chat({
+      model: llm.model,
+      // Same window as the chat, so the engine doesn't reload the model for this call
+      options: { num_ctx: llm.contextLength },
       think: false,
       messages: [
         {

@@ -18,7 +18,7 @@ describe('ChatInput', () => {
 
     it('should show disconnected placeholder when not connected', () => {
       render(<ChatInput {...defaultProps} isConnected={false} />)
-      expect(screen.getByPlaceholderText('Ollama disconnected...')).toBeInTheDocument()
+      expect(screen.getByPlaceholderText('No model downloaded...')).toBeInTheDocument()
     })
 
     it('should show streaming placeholder when streaming', () => {
@@ -28,7 +28,7 @@ describe('ChatInput', () => {
 
     it('should disable input when not connected', () => {
       render(<ChatInput {...defaultProps} isConnected={false} />)
-      const input = screen.getByPlaceholderText('Ollama disconnected...')
+      const input = screen.getByPlaceholderText('No model downloaded...')
       expect(input).toBeDisabled()
     })
 
@@ -104,7 +104,7 @@ describe('ChatInput', () => {
       const onSend = vi.fn()
       render(<ChatInput {...defaultProps} onSend={onSend} isConnected={false} />)
 
-      const input = screen.getByPlaceholderText('Ollama disconnected...')
+      const input = screen.getByPlaceholderText('No model downloaded...')
       fireEvent.change(input, { target: { value: 'hello' } })
       fireEvent.submit(input.closest('form')!)
 

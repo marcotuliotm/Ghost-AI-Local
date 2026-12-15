@@ -2,13 +2,12 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi } from 'vitest'
 import { SettingsPanel } from '../components/Settings'
-import type { Settings, OllamaModel } from '../types'
+import type { Settings, ModelInfo } from '../types'
 import { makeSettings } from './fixtures'
 import { BUILTIN_PRESETS } from '../lib/presets'
 
 const defaultSettings: Settings = makeSettings({
-  ollamaBaseUrl: 'http://localhost:11434',
-  selectedModel: 'gemma4:latest',
+  selectedModel: 'llama.cpp/gemma-4-E4B-it.Q4_K_M',
   systemPrompt: 'You are Ghost AI.',
   suggestReplyPrompt: 'The other person said: "{{transcript}}"\n\nSuggest a natural response.',
   opacity: 0.9,
@@ -18,19 +17,17 @@ const defaultSettings: Settings = makeSettings({
   contextLength: 8192,
 })
 
-const defaultModels: OllamaModel[] = [
-  { name: 'gemma4:latest', size: 8000000000, digest: 'abc', modified_at: '2024-01-01' },
-  { name: 'llama3:8b', size: 4000000000, digest: 'def', modified_at: '2024-01-02' },
+const defaultModels: ModelInfo[] = [
+  { name: 'llama.cpp/gemma-4-E4B-it.Q4_K_M', size: 8000000000, digest: 'abc', modified_at: '2024-01-01' },
+  { name: 'llama.cpp/gemma-4-E2B-it.Q4_K_M', size: 4000000000, digest: 'def', modified_at: '2024-01-02' },
 ]
 
 const defaultProps = {
   settings: defaultSettings,
   models: defaultModels,
-  isConnected: true,
   onUpdateSettings: vi.fn(),
   onBack: vi.fn(),
   onRefreshModels: vi.fn().mockResolvedValue([]),
-  onCheckConnection: vi.fn().mockResolvedValue(true),
 }
 
 describe('SettingsPanel', () => {
@@ -64,25 +61,9 @@ describe('SettingsPanel', () => {
       expect(screen.getByText('Settings')).toBeInTheDocument()
     })
 
-    it('should show Connected status when connected', () => {
-      render(<SettingsPanel {...defaultProps} isConnected={true} />)
-      expect(screen.getByText('Connected')).toBeInTheDocument()
-    })
-
-    it('should show Disconnected status when not connected', () => {
-      render(<SettingsPanel {...defaultProps} isConnected={false} />)
-      expect(screen.getByText('Disconnected')).toBeInTheDocument()
-    })
-
-    it('should show Ollama URL input', () => {
-      render(<SettingsPanel {...defaultProps} />)
-      const input = screen.getByDisplayValue('http://localhost:11434')
-      expect(input).toBeInTheDocument()
-    })
-
     it('should show model dropdown with models', () => {
       render(<SettingsPanel {...defaultProps} />)
-      const select = screen.getByDisplayValue(/gemma4:latest/)
+      const select = screen.getByDisplayValue(/Gemma 4 E4B \(built-in\)/)
       expect(select).toBeInTheDocument()
     })
 
@@ -154,21 +135,6 @@ describe('SettingsPanel', () => {
       fireEvent.click(screen.getByText('Save'))
       expect(onUpdateSettings).toHaveBeenCalledTimes(1)
       expect(onBack).toHaveBeenCalledTimes(1)
-    })
-
-    it('should call onCheckConnection when Check is clicked', async () => {
-      const onCheckConnection = vi.fn().mockResolvedValue(true)
-      const onRefreshModels = vi.fn().mockResolvedValue([])
-      render(
-        <SettingsPanel
-          {...defaultProps}
-          onCheckConnection={onCheckConnection}
-          onRefreshModels={onRefreshModels}
-        />
-      )
-
-      fireEvent.click(screen.getByText('Check'))
-      expect(onCheckConnection).toHaveBeenCalled()
     })
 
     it('should save updated settings', async () => {
@@ -308,24 +274,11 @@ describe('SettingsPanel', () => {
     })
   })
 
-  describe('local-only Ollama', () => {
-    it('should block saving a remote Ollama URL', () => {
-      const onUpdateSettings = vi.fn()
-      render(<SettingsPanel {...defaultProps} onUpdateSettings={onUpdateSettings} />)
-      fireEvent.change(screen.getByDisplayValue('http://localhost:11434'), { target: { value: 'http://192.168.1.20:11434' } })
-      expect(screen.getByRole('alert')).toHaveTextContent('Only a local Ollama is allowed')
-      expect(screen.getByText('Save')).toBeDisabled()
-      fireEvent.click(screen.getByText('Save'))
-      expect(onUpdateSettings).not.toHaveBeenCalled()
-    })
-
-    it('should accept another local port', () => {
-      const onUpdateSettings = vi.fn()
-      render(<SettingsPanel {...defaultProps} onUpdateSettings={onUpdateSettings} />)
-      fireEvent.change(screen.getByDisplayValue('http://localhost:11434'), { target: { value: 'http://127.0.0.1:8080' } })
-      expect(screen.queryByRole('alert')).toBeNull()
-      fireEvent.click(screen.getByText('Save'))
-      expect(onUpdateSettings).toHaveBeenCalledWith(expect.objectContaining({ ollamaBaseUrl: 'http://127.0.0.1:8080' }))
+  describe('no Ollama', () => {
+    it('should have no server connection settings', () => {
+      render(<SettingsPanel {...defaultProps} />)
+      expect(screen.queryByText(/Ollama/)).toBeNull()
+      expect(screen.queryByDisplayValue(/localhost/)).toBeNull()
     })
   })
 
@@ -341,7 +294,7 @@ describe('SettingsPanel', () => {
     })
 
     it('should say when the selected model does not reason', () => {
-      const models = [{ name: 'gemma4:latest', size: 1, digest: 'a', modified_at: '', capabilities: ['completion'] }]
+      const models = [{ name: 'llama.cpp/gemma-4-E4B-it.Q4_K_M', size: 1, digest: 'a', modified_at: '', capabilities: ['completion'] }]
       render(<SettingsPanel {...defaultProps} models={models} />)
       expect(screen.getByText(/does not reason/)).toBeInTheDocument()
     })

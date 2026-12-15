@@ -88,13 +88,13 @@ describe('useSessionHistory', () => {
   })
 
   describe('generated titles', () => {
-    const ollama = { baseUrl: 'http://localhost:11434', contextLength: 8192 }
+    const llm = { contextLength: 8192 }
     const long = (n: number) => `You: ${'budget talk '.repeat(n)}`.trim()
-    const titleCalls = () => vi.mocked(window.ghostAPI.ollamaChat).mock.calls
+    const titleCalls = () => vi.mocked(window.ghostAPI.chat).mock.calls
 
     it('should title the session from the conversation and save it again', async () => {
-      vi.mocked(window.ghostAPI.ollamaChat).mockResolvedValueOnce({ success: true, message: { role: 'assistant', content: '"Marketing budget review."' } })
-      render({ transcript: long(20), ollama })
+      vi.mocked(window.ghostAPI.chat).mockResolvedValueOnce({ success: true, message: { role: 'assistant', content: '"Marketing budget review."' } })
+      render({ transcript: long(20), llm })
       flush()
       await act(async () => {})
       expect(titleCalls()).toHaveLength(1)
@@ -106,36 +106,36 @@ describe('useSessionHistory', () => {
     })
 
     it('should keep the generated title and renew it only when the text doubles', async () => {
-      vi.mocked(window.ghostAPI.ollamaChat).mockResolvedValueOnce({ success: true, message: { role: 'assistant', content: 'Budget review' } })
-      const { rerender } = render({ transcript: long(20), ollama })
+      vi.mocked(window.ghostAPI.chat).mockResolvedValueOnce({ success: true, message: { role: 'assistant', content: 'Budget review' } })
+      const { rerender } = render({ transcript: long(20), llm })
       flush()
       await act(async () => {})
-      rerender({ ...base, ollama, transcript: long(25) })
+      rerender({ ...base, llm, transcript: long(25) })
       flush()
       await act(async () => {})
       expect(titleCalls()).toHaveLength(1)
       expect(saved().at(-1)!.title).toBe('Budget review')
-      vi.mocked(window.ghostAPI.ollamaChat).mockResolvedValueOnce({ success: true, message: { role: 'assistant', content: 'Budget and hiring plan' } })
-      rerender({ ...base, ollama, transcript: long(45) })
+      vi.mocked(window.ghostAPI.chat).mockResolvedValueOnce({ success: true, message: { role: 'assistant', content: 'Budget and hiring plan' } })
+      rerender({ ...base, llm, transcript: long(45) })
       flush()
       await act(async () => {})
       expect(titleCalls()).toHaveLength(2)
       expect(saved().at(-1)!.title).toBe('Budget and hiring plan')
     })
 
-    it('should not ask for short sessions or while Ollama is unreachable', async () => {
-      const { rerender } = render({ transcript: 'You: hi', ollama })
+    it('should not ask for short sessions or without a model', async () => {
+      const { rerender } = render({ transcript: 'You: hi', llm })
       flush()
-      rerender({ ...base, ollama: null, transcript: long(20) })
+      rerender({ ...base, llm: null, transcript: long(20) })
       flush()
       await act(async () => {})
       expect(titleCalls()).toHaveLength(0)
       expect(saved().at(-1)!.title).toMatch(/^budget talk/)
     })
 
-    it('should keep the quick title when Ollama fails', async () => {
-      vi.mocked(window.ghostAPI.ollamaChat).mockResolvedValueOnce({ success: false, error: 'down' })
-      render({ messages: [msg({ content: 'How do I answer the budget question?' }), msg({ id: 'a', role: 'assistant', content: 'x'.repeat(200) })], ollama })
+    it('should keep the quick title when the model fails', async () => {
+      vi.mocked(window.ghostAPI.chat).mockResolvedValueOnce({ success: false, error: 'down' })
+      render({ messages: [msg({ content: 'How do I answer the budget question?' }), msg({ id: 'a', role: 'assistant', content: 'x'.repeat(200) })], llm })
       flush()
       await act(async () => {})
       expect(saved()).toHaveLength(1)
@@ -143,11 +143,11 @@ describe('useSessionHistory', () => {
     })
 
     it('should not save a title that arrives after saving was turned off', async () => {
-      let resolve!: (v: Awaited<ReturnType<typeof window.ghostAPI.ollamaChat>>) => void
-      vi.mocked(window.ghostAPI.ollamaChat).mockReturnValueOnce(new Promise(r => { resolve = r }))
-      const { rerender } = render({ transcript: long(20), ollama })
+      let resolve!: (v: Awaited<ReturnType<typeof window.ghostAPI.chat>>) => void
+      vi.mocked(window.ghostAPI.chat).mockReturnValueOnce(new Promise(r => { resolve = r }))
+      const { rerender } = render({ transcript: long(20), llm })
       flush()
-      rerender({ ...base, enabled: false, ollama, transcript: long(20) })
+      rerender({ ...base, enabled: false, llm, transcript: long(20) })
       await act(async () => { resolve({ success: true, message: { role: 'assistant', content: 'Late title' } }) })
       expect(saved()).toHaveLength(1)
     })

@@ -121,8 +121,8 @@ html, body, #root {
 .response-content ol { list-style: decimal; }
 
 /* GFM task lists (meeting-notes action items) */
-.response-content li.task-list-item { list-style: none; margin-left: -1rem; }
-.response-content li.task-list-item input { margin-right: 0.35rem; vertical-align: middle; }
+.response-content li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1rem; }
+.response-content li > input[type="checkbox"] { margin-right: 0.35rem; vertical-align: middle; }
 
 .response-content table {
   @apply text-callout border-collapse;
@@ -140,7 +140,7 @@ html, body, #root {
   border-top: 0.5px solid rgb(var(--separator) / 0.15);
 }
 
-/* Syntax highlighting (rehype-highlight / highlight.js classes), following the
+/* Syntax highlighting (hljs-* classes from src-tauri/src/markdown.rs), following the
    system light/dark appearance */
 .response-content .hljs-keyword,
 .response-content .hljs-selector-tag,

@@ -82,8 +82,8 @@ fn main() -> Result<(), String> {
         *speaker.write().unwrap() = Some(Arc::new(ghost_ai::speaker::SpeakerModel::load(std::path::Path::new(&path))?));
         eprintln!("Speaker model ready in {} ms", t.elapsed().as_millis());
     }
-    // Online clustering like src/lib/diarization.ts: (centroid, count) per letter
-    let clusters: Arc<Mutex<Vec<(Vec<f32>, f32)>>> = Arc::default();
+    // The app's online clustering (diarize.rs)
+    let clusters: Arc<Mutex<ghost_ai::diarize::SpeakerClusterer>> = Arc::default();
     let transcript: Arc<Mutex<Vec<String>>> = Arc::default();
     let (done_tx, done_rx) = mpsc::channel::<()>();
     let t = transcript.clone();
@@ -92,7 +92,7 @@ fn main() -> Result<(), String> {
         ListenEvent::Listening { model, load_ms } => eprintln!("Whisper {model} ready in {load_ms} ms"),
         ListenEvent::Segment { channel, text, language, audio_ms, transcribe_ms, queued, embedding, .. } => {
             let who = match embedding {
-                Some(e) => cluster(&mut clusters.lock().unwrap(), e),
+                Some(e) => clusters.lock().unwrap().assign(Some(&e), ghost_ai::diarize::DEFAULT_SPEAKER_THRESHOLD),
                 None => label(channel).to_string(),
             };
             println!(
@@ -183,25 +183,3 @@ fn main() -> Result<(), String> {
     Ok(())
 }
 
-/// Letter for an embedding: the closest centroid at ≥ 0.85, else a new one
-fn cluster(clusters: &mut Vec<(Vec<f32>, f32)>, e: Vec<f32>) -> String {
-    let dot = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>();
-    let best = clusters
-        .iter()
-        .enumerate()
-        .map(|(i, (c, _))| (i, dot(c, &e) / dot(c, c).sqrt().max(1e-9)))
-        .max_by(|a, b| a.1.total_cmp(&b.1));
-    let i = match best {
-        Some((i, sim)) if sim >= 0.85 => {
-            let (c, n) = &mut clusters[i];
-            c.iter_mut().zip(&e).for_each(|(x, y)| *x = (*x * *n + y) / (*n + 1.0));
-            *n += 1.0;
-            i
-        }
-        _ => {
-            clusters.push((e, 1.0));
-            clusters.len() - 1
-        }
-    };
-    char::from(b'A' + (i as u8).min(25)).to_string()
-}

@@ -70,7 +70,7 @@ export function sessionTitle(messages: SessionMessage[], transcript: string): st
   return 'Untitled session'
 }
 
-// Below this much text the quick title above is kept; past it Ollama names the session
+// Below this much text the quick title above is kept; past it the model names the session
 export const AI_TITLE_MIN_CHARS = 120
 const TITLE_SOURCE_CHARS = 3000
 
@@ -80,7 +80,7 @@ export function sessionContentSize(messages: SessionMessage[], transcript: strin
 }
 
 // A title is generated once the session has enough text, then again each time
-// its text doubles, so it follows the conversation without asking Ollama on every save
+// its text doubles, so it follows the conversation without asking the model on every save
 export function shouldRetitle(size: number, lastAttemptSize: number): boolean {
   return size >= AI_TITLE_MIN_CHARS && (lastAttemptSize === 0 || size >= lastAttemptSize * 2)
 }

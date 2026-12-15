@@ -2,16 +2,15 @@ import { describe, it, expect } from 'vitest'
 import {
   catalogDownloadUrl,
   findCatalogModel,
-  hasImages,
   isLlamaCppModel,
+  isReasoningActive,
+  supportsThinking,
+  DEFAULT_MODEL,
   LLAMACPP_CATALOG,
   llamaCppFileName,
   llamaCppModelName,
   modelDisplayName,
-  parseStreamLine,
-  toDoneReason,
   toModelListEntry,
-  toServerMessages,
 } from '../lib/llamacpp'
 
 describe('built-in model names', () => {
@@ -61,62 +60,27 @@ describe('catalog', () => {
   })
 })
 
-describe('toServerMessages', () => {
-  it('should join the system messages first and keep the turns', () => {
-    const messages = toServerMessages([
-      { role: 'system', content: 'You are Ghost AI.' },
-      { role: 'system', content: '[Transcript]\nA: hi' },
-      { role: 'user', content: 'Question 1' },
-      { role: 'assistant', content: 'Answer 1' },
-      { role: 'user', content: 'Question 2' },
-    ])
-    expect(messages).toEqual([
-      { role: 'system', content: 'You are Ghost AI.\n\n[Transcript]\nA: hi' },
-      { role: 'user', content: 'Question 1' },
-      { role: 'assistant', content: 'Answer 1' },
-      { role: 'user', content: 'Question 2' },
-    ])
+describe('reasoning', () => {
+  it('should read the capabilities', () => {
+    expect(supportsThinking({ name: 'a', capabilities: ['completion', 'thinking'] })).toBe(true)
+    expect(supportsThinking({ name: 'b', capabilities: ['completion'] })).toBe(false)
+    expect(supportsThinking(undefined)).toBe(false)
   })
 
-  it('should merge consecutive turns from the same side and drop images', () => {
-    expect(toServerMessages([
-      { role: 'user', content: 'a', images: ['abc'] },
-      { role: 'user', content: 'b' },
-      { role: 'tool', content: 'ignored' },
-    ])).toEqual([{ role: 'user', content: 'a\n\nb' }])
+  it('should reason only with the setting on and a thinking model', () => {
+    const models = [
+      { name: 'llama.cpp/gemma-4-E4B-it.Q4_K_M', capabilities: ['completion', 'thinking'] },
+      { name: 'llama.cpp/other', capabilities: ['completion'] },
+      { name: 'llama.cpp/unknown' },
+    ]
+    expect(isReasoningActive(true, models[0].name, models)).toBe(true)
+    expect(isReasoningActive(false, models[0].name, models)).toBe(false)
+    expect(isReasoningActive(true, models[1].name, models)).toBe(false)
+    expect(isReasoningActive(true, models[2].name, models)).toBe(true)
+    expect(isReasoningActive(true, 'not-listed', [])).toBe(true)
   })
 
-  it('should detect attached images', () => {
-    expect(hasImages([{ role: 'user', content: 'x', images: ['abc'] }])).toBe(true)
-    expect(hasImages([{ role: 'user', content: 'x', images: [] }, { role: 'user', content: 'y' }])).toBe(false)
-  })
-
-  it('should map finish reasons to Ollama done reasons', () => {
-    expect(toDoneReason('length')).toBe('length')
-    expect(toDoneReason('stop')).toBe('stop')
-    expect(toDoneReason(null)).toBe('stop')
-  })
-})
-
-describe('parseStreamLine', () => {
-  const line = (delta: object, finish: string | null = null) =>
-    `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}`
-
-  it('should split reasoning from the reply', () => {
-    expect(parseStreamLine(line({ reasoning_content: 'Hmm' }))).toEqual({ content: '', reasoning: 'Hmm', finishReason: null, done: false })
-    expect(parseStreamLine(line({ content: 'Hi' }))).toEqual({ content: 'Hi', reasoning: '', finishReason: null, done: false })
-    expect(parseStreamLine(line({}, 'length'))?.finishReason).toBe('length')
-  })
-
-  it('should recognize the end and skip lines without data', () => {
-    expect(parseStreamLine('data: [DONE]')?.done).toBe(true)
-    expect(parseStreamLine('')).toBeNull()
-    expect(parseStreamLine(': keep-alive')).toBeNull()
-    expect(parseStreamLine('data: {not json')).toBeNull()
-    expect(parseStreamLine('data: {"choices":[]}')).toBeNull()
-  })
-
-  it('should throw the server error', () => {
-    expect(() => parseStreamLine('data: {"error":{"message":"context full"}}')).toThrow('context full')
+  it('should default to the recommended built-in model', () => {
+    expect(DEFAULT_MODEL).toBe('llama.cpp/gemma-4-E4B-it.Q4_K_M')
   })
 })

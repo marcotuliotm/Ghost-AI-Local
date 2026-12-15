@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import type { Settings, OllamaModel, Preset } from '../types'
+import type { Settings, ModelInfo, Preset } from '../types'
 import {
   createPreset,
   deletePreset,
@@ -15,7 +15,7 @@ import {
   TRANSCRIPTION_LANGUAGES,
   WHISPER_MODELS,
 } from '../lib/whisper'
-import { isLocalOllamaUrl, supportsThinking } from '../lib/ollama'
+import { supportsThinking } from '../lib/llamacpp'
 import { FONT_SIZE_MAX, FONT_SIZE_MIN } from '../lib/settings'
 import {
   DEFAULT_SHORTCUTS,
@@ -36,14 +36,10 @@ const SMALL_BUTTON_CLASS = 'px-2 py-0.5 rounded-full text-callout bg-ghost-fill 
 
 interface SettingsPanelProps {
   settings: Settings
-  models: OllamaModel[]
-  isConnected: boolean
-  // Ollama itself answered (isConnected is also true with a built-in model)
-  ollamaConnected?: boolean
+  models: ModelInfo[]
   onUpdateSettings: (settings: Partial<Settings>) => void
   onBack: () => void
-  onRefreshModels: () => Promise<OllamaModel[]>
-  onCheckConnection: () => Promise<boolean>
+  onRefreshModels: () => Promise<ModelInfo[]>
   // Saved shortcuts the main process could not register (owned by another app)
   shortcutErrors?: ShortcutAction[]
 }
@@ -51,23 +47,17 @@ interface SettingsPanelProps {
 export function SettingsPanel({
   settings,
   models,
-  isConnected,
-  ollamaConnected = isConnected,
   onUpdateSettings,
   onBack,
   onRefreshModels,
-  onCheckConnection,
   shortcutErrors = [],
 }: SettingsPanelProps) {
   const [localSettings, setLocalSettings] = useState(settings)
-  const [isChecking, setIsChecking] = useState(false)
 
   useEffect(() => {
     setLocalSettings(settings)
   }, [settings])
 
-  // Only a local Ollama is allowed; the main process enforces it too.
-  const urlIsLocal = isLocalOllamaUrl(localSettings.ollamaBaseUrl)
   const selectedModelInfo = models.find(m => m.name === localSettings.selectedModel)
 
   const isMac = isMacPlatform()
@@ -80,7 +70,7 @@ export function SettingsPanel({
     }
     return undefined
   }
-  const canSave = urlIsLocal && duplicateShortcuts.length === 0
+  const canSave = duplicateShortcuts.length === 0
 
   const handleSave = () => {
     if (!canSave) return
@@ -110,13 +100,6 @@ export function SettingsPanel({
   const activeIsBuiltIn = isBuiltInPreset(activePreset.id)
   const englishOnlyWhisper = isEnglishOnlyModel(localSettings.whisperModel)
 
-  const handleCheckConnection = async () => {
-    setIsChecking(true)
-    await onCheckConnection()
-    await onRefreshModels()
-    setIsChecking(false)
-  }
-
   return (
     <div className="w-full h-full flex flex-col glass overflow-hidden animate-fade-in">
       {/* Header — pl clears the native macOS traffic-light buttons (top-left) */}
@@ -135,7 +118,7 @@ export function SettingsPanel({
         <button
           onClick={handleSave}
           disabled={!canSave}
-          title={!urlIsLocal ? 'The Ollama URL must be local' : duplicateShortcuts.length > 0 ? 'Two actions share a shortcut' : undefined}
+          title={duplicateShortcuts.length > 0 ? 'Two actions share a shortcut' : undefined}
           className="px-3 py-1 rounded-full bg-ghost-accent hover:bg-ghost-accent-hover text-body text-white transition-colors no-drag disabled:opacity-40 disabled:hover:bg-ghost-accent"
         >
           Save
@@ -144,38 +127,6 @@ export function SettingsPanel({
 
       {/* Settings Content */}
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4 no-drag">
-        {/* Connection Status */}
-        <Section title="Ollama Connection">
-          <div className="flex items-center gap-2 mb-2">
-            <div className={`w-2 h-2 rounded-full ${ollamaConnected ? 'bg-ghost-success' : 'bg-ghost-error'}`} />
-            <span className="text-body text-ghost-text-muted">
-              {ollamaConnected ? 'Connected' : 'Disconnected'}
-            </span>
-            <button
-              onClick={handleCheckConnection}
-              disabled={isChecking}
-              className="ml-auto text-callout text-ghost-accent hover:text-ghost-accent-hover transition-colors disabled:opacity-50"
-            >
-              {isChecking ? 'Checking...' : 'Check'}
-            </button>
-          </div>
-          <Input
-            label="Ollama Base URL"
-            value={localSettings.ollamaBaseUrl}
-            onChange={v => setLocalSettings(prev => ({ ...prev, ollamaBaseUrl: v }))}
-            placeholder="http://localhost:11434"
-          />
-          {urlIsLocal ? (
-            <p className="text-subhead text-ghost-text-muted opacity-60 mt-1">
-              Must be on this machine (localhost, 127.0.0.1 or ::1). Cloud models are hidden.
-            </p>
-          ) : (
-            <p className="text-subhead text-ghost-error mt-1" role="alert">
-              Only a local Ollama is allowed (localhost, 127.0.0.1 or ::1), so no data leaves this machine.
-            </p>
-          )}
-        </Section>
-
         {/* Model Selection */}
         <Section title="Model">
           <div className="space-y-2">
@@ -197,7 +148,7 @@ export function SettingsPanel({
               ))}
             </select>
             <p className="text-subhead text-ghost-text-muted opacity-60">
-              Install models with: <code className="bg-ghost-fill-strong px-1 rounded">ollama pull llama3.2</code>, or download a built-in model below.
+              Download models under Built-in engine below.
             </p>
             <label htmlFor="context-length" className="text-callout font-medium text-ghost-text-muted block pt-1">
               Context window
@@ -230,7 +181,7 @@ export function SettingsPanel({
             <p className="text-subhead text-ghost-text-muted opacity-60">
               {selectedModelInfo && !supportsThinking(selectedModelInfo)
                 ? 'This model does not reason, so this has no effect on it.'
-                : 'Thinking models (e.g. qwen3) reason before answering: better answers, but much slower. The reasoning is shown above the reply. Turn off for fast suggestions.'}
+                : 'Gemma 4 reasons before answering: better answers, but much slower. The reasoning is shown above the reply. Turn off for fast suggestions.'}
             </p>
           </div>
         </Section>
@@ -599,7 +550,7 @@ export function SettingsPanel({
           <div className="text-callout text-ghost-text-muted space-y-1">
             <p>Ghost AI v1.0.0</p>
             <p>Local anonymous AI assistant</p>
-            <p>Powered by Ollama</p>
+            <p>Powered by Gemma 4 (llama.cpp) and Whisper, on this machine</p>
             <p className="opacity-60 mt-2">MIT License - Open source</p>
           </div>
         </Section>

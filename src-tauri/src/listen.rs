@@ -1,7 +1,7 @@
 //! Audio → text pipeline: 16 kHz mono blocks per channel go through a
 //! `SpeechSegmenter` each; closed segments are transcribed one at a time, in
-//! spoken order, by Whisper on a dedicated thread (the Electron app's
-//! `useTranscriptionQueue`, max 30 waiting, oldest dropped).
+//! spoken order, by Whisper on a dedicated thread (max 30 waiting, oldest
+//! dropped). `main.rs` labels each phrase (`diarize.rs`) before the UI sees it.
 //!
 //! `Pipeline::feed` is called by the capture callbacks (`capture.rs`) or, in
 //! the headless `listen` tool, with samples read from a file.
@@ -52,9 +52,19 @@ pub enum ListenEvent {
         /// when the phrase ended (ms since the epoch; echo matching in Both mode)
         ended_at: u64,
         /// voice fingerprint of a system-audio phrase, once the speaker model
-        /// is loaded (Speakers mode clusters these into A/B/C)
-        #[serde(skip_serializing_if = "Option::is_none")]
+        /// is loaded; `diarize::Labeler` turns it into `speaker` and the UI
+        /// never receives it
+        #[serde(skip)]
         embedding: Option<Vec<f32>>,
+        /// "You", "A", "B"…, "Other" while Speakers is on (`diarize.rs`)
+        #[serde(skip_serializing_if = "Option::is_none")]
+        speaker: Option<String>,
+        /// a system phrase that reads as a question (Questions mode)
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        question: bool,
+        /// mic text shown just before that was this phrase's echo (Both mode)
+        #[serde(skip_serializing_if = "Option::is_none")]
+        retract: Option<String>,
     },
     /// A segment was dropped (queue full) or filtered
     Skipped { channel: Channel, reason: String },
@@ -228,6 +238,9 @@ fn transcribe_loop(model: PathBuf, language: String, queue: Arc<Queue>, speaker:
                     queued,
                     ended_at,
                     embedding,
+                    speaker: None,
+                    question: false,
+                    retract: None,
                 })
             }
             Err(message) => sink(ListenEvent::Error { message }),

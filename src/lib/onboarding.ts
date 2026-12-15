@@ -3,17 +3,14 @@
 export type PermissionStatus = 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown'
 
 export interface SetupState {
-  ollamaConnected: boolean
-  // Chat models in the list (Ollama's and the downloaded built-in ones)
+  // Downloaded built-in (llama.cpp) models
   modelCount: number
-  // Downloaded built-in (llama.cpp) models: with one, Ollama is optional
-  builtInModelCount?: number
   micStatus: PermissionStatus
   screenStatus: PermissionStatus
   whisperStatus: 'idle' | 'loading' | 'ready' | 'error' | 'missing'
 }
 
-export type StepId = 'ollama' | 'model' | 'microphone' | 'screen' | 'whisper'
+export type StepId = 'model' | 'microphone' | 'screen' | 'whisper'
 
 export interface SetupStep {
   id: StepId
@@ -24,21 +21,9 @@ export interface SetupStep {
   optional: boolean
 }
 
-// A model the user can pull when none is installed (shown as a command to copy;
-// Ghost AI never downloads models from ollama.com itself).
-export const SUGGESTED_OLLAMA_MODEL = 'gemma3:4b'
-
 export function setupSteps(state: SetupState): SetupStep[] {
-  const builtIn = state.builtInModelCount ?? 0
-  const ollamaModels = state.modelCount - builtIn
   return [
-    { id: 'ollama', title: 'Ollama is running', done: state.ollamaConnected, optional: builtIn > 0 },
-    {
-      id: 'model',
-      title: 'A local model is installed',
-      done: builtIn > 0 || (state.ollamaConnected && ollamaModels > 0),
-      optional: false,
-    },
+    { id: 'model', title: 'A model is downloaded', done: state.modelCount > 0, optional: false },
     { id: 'microphone', title: 'Microphone access', done: state.micStatus === 'granted', optional: true },
     { id: 'screen', title: 'Screen Recording access (system audio, screenshots)', done: state.screenStatus === 'granted', optional: true },
     { id: 'whisper', title: 'Speech-to-text model downloaded', done: state.whisperStatus === 'ready', optional: false },

@@ -45,7 +45,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
         {/* Title Bar Buttons */}
         {onRunSetup && (
           <div className="flex items-center justify-between bg-ghost-fill rounded-lg px-3 py-2">
-            <span className="text-callout text-ghost-text-muted">Check Ollama, permissions and the speech model again.</span>
+            <span className="text-callout text-ghost-text-muted">Check the model, permissions and the speech model again.</span>
             <button onClick={onRunSetup} className="ml-2 flex-shrink-0 text-callout text-ghost-accent hover:text-ghost-accent-hover">
               Run setup again
             </button>
@@ -66,7 +66,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
                 </svg>
               }
               label="Documents"
-              description="Add your CV, a job description, an agenda or notes (.pdf, .txt, .md). The most relevant excerpts go along with each request and the reply says which documents it used. Indexed on this machine; matching by meaning needs a local embedding model (ollama pull nomic-embed-text), otherwise keyword search is used"
+              description="Add your CV, a job description, an agenda or notes (.pdf, .txt, .md). The most relevant excerpts go along with each request and the reply says which documents it used. Indexed and searched by keywords on this machine; when all of them fit, they go along whole"
             />
             <ButtonRow
               icon={
@@ -102,7 +102,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
                 </svg>
               }
               label="Change model"
-              description="Opens a quick menu to switch the active model on the fly: Ollama models and the built-in Gemma 4 models (download them in Settings > Built-in engine; they run without Ollama)"
+              description="Opens a quick menu to switch the active model on the fly: the downloaded Gemma 4 models (download them in Settings > Built-in engine; they run inside the app)"
             />
             <ButtonRow
               icon={
@@ -112,7 +112,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
                 </svg>
               }
               label="Screenshot (Full)"
-              description={`Captures the screen under the mouse pointer and sends it to Ollama to analyze visible content (${keys('screenshot')})`}
+              description={`Captures the screen under the mouse pointer and sends it to the model to analyze visible content (${keys('screenshot')})`}
             />
             <ButtonRow
               icon={
@@ -121,7 +121,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
                 </svg>
               }
               label="Screenshot (Crop)"
-              description={`Opens a fullscreen overlay on the screen under the mouse pointer to select a region (${keys('cropScreenshot')}). Click and drag to crop, Esc to cancel. The region is cut at full Retina resolution and sent to Ollama for analysis`}
+              description={`Opens a fullscreen overlay on the screen under the mouse pointer to select a region (${keys('cropScreenshot')}). Click and drag to crop, Esc to cancel. The region is cut at full Retina resolution and sent to the model for analysis`}
             />
             <ButtonRow
               icon={
@@ -208,7 +208,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
             <ButtonRow
               icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-ghost-accent/20 text-ghost-accent">Auto</span>}
               label="Auto"
-              description="When active, what was said since the last send is automatically sent to Ollama at the configured interval for reply suggestions (the rest of the conversation goes along as context)"
+              description="When active, what was said since the last send is automatically sent to the model at the configured interval for reply suggestions (the rest of the conversation goes along as context)"
             />
             <ButtonRow
               icon={
@@ -219,22 +219,22 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
                 </div>
               }
               label="Auto Interval (10-120s)"
-              description="Controls how often the transcription is sent to Ollama when Auto is active. Appears when Auto is on. Use - / + to adjust (steps of 5s)"
+              description="Controls how often the transcription is sent to the model when Auto is active. Appears when Auto is on. Use - / + to adjust (steps of 5s)"
             />
             <ButtonRow
               icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-ghost-accent/20 text-ghost-accent">Suggest reply</span>}
               label="Suggest reply"
-              description="Asks Ollama to suggest a natural response to the most recent part of the conversation"
+              description="Asks the model to suggest a natural response to the most recent part of the conversation"
             />
             <ButtonRow
               icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-purple-500/20 text-purple-400">Summarize</span>}
               label="Summarize"
-              description="Sends the transcription to Ollama to generate a bullet-point summary of the key topics"
+              description="Sends the transcription to the model to generate a bullet-point summary of the key topics"
             />
             <ButtonRow
               icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-blue-500/20 text-blue-400">Summary PT</span>}
               label="Summary PT"
-              description="Sends the transcription to Ollama to generate a bullet-point summary of the key topics, each with a short explanation, in Brazilian Portuguese (pt-BR)"
+              description="Sends the transcription to the model to generate a bullet-point summary of the key topics, each with a short explanation, in Brazilian Portuguese (pt-BR)"
             />
             <ButtonRow
               icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-amber-500/20 text-amber-500">Notes</span>}

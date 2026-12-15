@@ -7,12 +7,14 @@ const msg = (role: ChatMessage['role'], content: string, extra: Partial<ChatMess
   ({ id: Math.random().toString(), role, content, timestamp: Date.now(), ...extra })
 
 describe('CompactView', () => {
-  it('should show only the latest suggestion', () => {
+  it('should show only the latest suggestion', async () => {
+    window.ghostAPI.markdownRender = vi.fn().mockResolvedValue('<p>Say <strong>yes</strong> to Friday</p>')
     render(<CompactView
       messages={[msg('user', 'q1'), msg('assistant', 'Old answer'), msg('user', 'q2'), msg('assistant', 'Say **yes** to Friday')]}
       isStreaming={false} onExpand={vi.fn()} shortcutLabel="Cmd+Shift+M"
     />)
-    expect(screen.getByText('yes').tagName).toBe('STRONG')
+    expect((await screen.findByText('yes')).tagName).toBe('STRONG')
+    expect(window.ghostAPI.markdownRender).toHaveBeenCalledWith('Say **yes** to Friday')
     expect(screen.queryByText('Old answer')).toBeNull()
     expect(screen.queryByText('q2')).toBeNull()
   })

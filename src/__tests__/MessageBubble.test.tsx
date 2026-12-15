@@ -152,32 +152,38 @@ describe('MessageBubble', () => {
     const reply = (content: string, extra: Partial<ChatMessage> = {}): ChatMessage =>
       ({ id: 'r', role: 'assistant', content, timestamp: Date.now(), ...extra })
 
-    it('should render headings, lists, tables and task lists', () => {
-      const { container } = render(<MessageBubble message={reply(
-        '## Plan\n\n- one\n- **two**\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- [ ] send draft — A',
-      )} />)
-      expect(screen.getByRole('heading', { name: 'Plan' })).toBeInTheDocument()
+    // The HTML itself is built and tested in Rust (src-tauri/src/markdown.rs)
+    it('should render the HTML Rust builds for the reply', async () => {
+      window.ghostAPI.markdownRender = vi.fn().mockResolvedValue('<h2>Plan</h2><ul><li><strong>two</strong></li></ul>')
+      const { container } = render(<MessageBubble message={reply('## Plan\n\n- **two**')} />)
+      expect(screen.getByText(/## Plan/)).toBeInTheDocument() // plain text until the HTML arrives
+      expect(await screen.findByRole('heading', { name: 'Plan' })).toBeInTheDocument()
       expect(container.querySelector('strong')?.textContent).toBe('two')
-      expect(screen.getByRole('table')).toBeInTheDocument()
-      expect(screen.getByRole('checkbox')).not.toBeChecked()
+      expect(window.ghostAPI.markdownRender).toHaveBeenCalledWith('## Plan\n\n- **two**')
     })
 
-    it('should highlight code and copy a code block', async () => {
-      const { container } = render(<MessageBubble message={reply('```js\nconst x = 1\n```')} />)
-      expect(container.querySelector('code.hljs')).toBeInTheDocument()
-      fireEvent.click(screen.getByTitle('Copy code'))
+    it('should copy a code block', async () => {
+      window.ghostAPI.markdownRender = vi.fn().mockResolvedValue(
+        '<div class="relative group/code"><pre><code class="hljs">const x = 1\n</code></pre><button type="button" data-copy-code="" title="Copy code">Copy</button></div>',
+      )
+      render(<MessageBubble message={reply('```js\nconst x = 1\n```')} />)
+      fireEvent.click(await screen.findByTitle('Copy code'))
       await waitFor(() => expect(window.ghostAPI.copyText).toHaveBeenCalledWith('const x = 1'))
       expect(await screen.findByText('Copied!')).toBeInTheDocument()
     })
 
-    it('should never render live links, images or raw HTML', () => {
-      const { container } = render(<MessageBubble message={reply(
-        '[site](https://example.com) ![tracker](https://example.com/pixel.png) <img src="https://example.com/x.png">',
-      )} />)
-      expect(container.querySelector('a')).toBeNull()
-      expect(container.querySelector('img')).toBeNull()
-      expect(screen.getByText('site')).toHaveAttribute('title', 'https://example.com')
-      expect(screen.getByText('[image: tracker]')).toBeInTheDocument()
+    it('should render the newest text after a render in flight', async () => {
+      let finish: (html: string) => void = () => {}
+      window.ghostAPI.markdownRender = vi.fn()
+        .mockImplementationOnce(() => new Promise<string>(r => { finish = r }))
+        .mockImplementation(async (t: string) => `<p>${t}</p>`)
+      const { rerender } = render(<MessageBubble message={reply('Hel', { isStreaming: true })} />)
+      rerender(<MessageBubble message={reply('Hello', { isStreaming: true })} />)
+      rerender(<MessageBubble message={reply('Hello there', { isStreaming: true })} />)
+      await waitFor(() => expect(window.ghostAPI.markdownRender).toHaveBeenCalledTimes(1))
+      finish('<p>Hel</p>')
+      await waitFor(() => expect(window.ghostAPI.markdownRender).toHaveBeenCalledTimes(2))
+      expect(await screen.findByText('Hello there')).toBeInTheDocument()
     })
 
     it('should keep user messages as typed', () => {

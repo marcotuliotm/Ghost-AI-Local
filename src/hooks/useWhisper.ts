@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { DEFAULT_TRANSCRIPTION_LANGUAGE, DEFAULT_WHISPER_MODEL } from '../lib/whisper'
+import { DEFAULT_WHISPER_MODEL } from '../lib/whisper'
 
 // 'missing': the selected model isn't downloaded; only downloadModel() (a
 // user's click) fetches it
@@ -18,20 +18,15 @@ interface UseWhisperReturn {
   loadModel: () => Promise<void>
   // Downloads (from huggingface.co) and loads it: only on the user's request
   downloadModel: () => Promise<void>
-  transcribe: (audio: Float32Array) => Promise<string>
 }
 
 /**
  * useWhisper - the selected Whisper model (`model`, an id from WHISPER_MODELS):
  * download/load status and progress. A model that isn't downloaded yet stays
- * 'missing' until the user clicks Download (downloadModel). The app transcribes in Rust
- * (whisper.cpp, see useNativeAudioGraph); `transcribe` serves a ghostAPI
- * without nativeAudio. All inference is 100% local.
+ * 'missing' until the user clicks Download (downloadModel). Transcription runs
+ * in Rust (whisper.cpp, see useNativeAudioGraph). All inference is 100% local.
  */
-export function useWhisper(
-  model: string = DEFAULT_WHISPER_MODEL,
-  language: string = DEFAULT_TRANSCRIPTION_LANGUAGE,
-): UseWhisperReturn {
+export function useWhisper(model: string = DEFAULT_WHISPER_MODEL): UseWhisperReturn {
   const [status, setStatus] = useState<WhisperStatus>('idle')
   const [progress, setProgress] = useState(0)
   const [progressMessage, setProgressMessage] = useState('')
@@ -41,8 +36,6 @@ export function useWhisper(
   const [missingModel, setMissingModel] = useState<string | null>(null)
   const loadingRef = useRef(false)
   // Read at call time so a language change applies to the next segment
-  const languageRef = useRef(language)
-  languageRef.current = language
 
   // Listen for progress events from main process
   useEffect(() => {
@@ -127,22 +120,5 @@ export function useWhisper(
   const loadModel = useCallback(() => load(false), [load])
   const downloadModel = useCallback(() => load(true), [load])
 
-  const transcribe = useCallback(async (audio: Float32Array): Promise<string> => {
-    if (status !== 'ready') {
-      throw new Error('Whisper not loaded. Call loadModel() first.')
-    }
-
-    if (audio.length === 0) return ''
-
-    // Send audio as ArrayBuffer over IPC
-    const result = await window.ghostAPI.whisperTranscribe(audio.buffer as ArrayBuffer, languageRef.current)
-
-    if (!result.success) {
-      throw new Error(result.error || 'Transcription failed')
-    }
-
-    return result.text || ''
-  }, [status])
-
-  return { status, progress, progressMessage, error, loadedModel, needsReload, loadModel, downloadModel, transcribe }
+  return { status, progress, progressMessage, error, loadedModel, needsReload, loadModel, downloadModel }
 }

@@ -1,10 +1,13 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import type { NativeAudioAPI, NativeAudioEvent } from '../types'
-import type { AudioSource, CaptureStatus } from './useAudioGraph'
-import type { QueuedSegment } from './useTranscriptionQueue'
+
+export type CaptureStatus = 'idle' | 'requesting' | 'listening' | 'error'
+export type AudioSource = 'mic' | 'system' | 'both'
+// A phrase as Rust sends it: transcribed, labeled, echo already dropped
+export type NativeSegment = Extract<NativeAudioEvent, { type: 'segment' }>
 
 interface NativeAudioGraphOptions {
-  onSegment: (segment: QueuedSegment) => void
+  onSegment: (segment: NativeSegment) => void
   // Max segment length; applies from the next recording
   maxSegmentSeconds: number
   // WHISPER_MODELS id and TRANSCRIPTION_LANGUAGES id, read when a recording starts
@@ -32,11 +35,10 @@ async function micAllowed(): Promise<boolean> {
 }
 
 /**
- * useAudioGraph's counterpart on Tauri: the app process captures the mic /
- * system audio (ScreenCaptureKit), cuts phrases and transcribes them with
- * Whisper, so segments arrive here as text. Same return shape as
- * useAudioGraph, so AudioCapture's queue, echo filter, Questions and Auto
- * modes work unchanged.
+ * Capture driven by the app process: it captures the mic / system audio
+ * (ScreenCaptureKit), cuts phrases, transcribes them with Whisper and labels
+ * them (speaker, echo, question; diarize.rs), so phrases arrive here ready to
+ * append. Status, level meter, duration and errors for the UI.
  */
 export function useNativeAudioGraph(api: NativeAudioAPI, { onSegment, maxSegmentSeconds, whisperModel, language }: NativeAudioGraphOptions) {
   const [status, setStatus] = useState<CaptureStatus>('idle')
@@ -59,14 +61,7 @@ export function useNativeAudioGraph(api: NativeAudioAPI, { onSegment, maxSegment
   useEffect(() => api.onEvent((e: NativeAudioEvent) => {
     switch (e.type) {
       case 'segment':
-        onSegmentRef.current({
-          channel: e.channel,
-          audio: new Float32Array(0),
-          sampleRate: 16000,
-          endedAt: e.ended_at || Date.now(),
-          text: e.text,
-          embedding: e.embedding,
-        })
+        onSegmentRef.current(e)
         // A failed phrase doesn't stop the recording; the next one clears it
         setErrorMsg('')
         break
@@ -117,6 +112,5 @@ export function useNativeAudioGraph(api: NativeAudioAPI, { onSegment, maxSegment
   }, [api])
 
   // A dropped capture is restarted on the Rust side (main.rs, schedule_restart)
-  const streamDied = false
-  return { status, errorMsg, setErrorMsg, audioLevel, duration, streamDied, start, stop, finish }
+  return { status, errorMsg, setErrorMsg, audioLevel, duration, start, stop, finish }
 }

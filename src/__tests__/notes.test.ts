@@ -98,11 +98,11 @@ describe('notes export', () => {
   it('should build a Markdown document with a title and metadata', () => {
     const doc = notesDocument('```md\n## Summary\nShipped.\n\n## Action items\n- [ ] Send draft — You\n```', {
       date: new Date(2026, 9, 13, 14, 30),
-      model: 'gemma4:latest',
+      model: 'llama.cpp/gemma-4-E4B-it.Q4_K_M',
       preset: 'Sales call',
     })
     expect(doc.startsWith('# Meeting notes\n\n_')).toBe(true)
-    expect(doc).toContain('Model: gemma4:latest')
+    expect(doc).toContain('Model: llama.cpp/gemma-4-E4B-it.Q4_K_M')
     expect(doc).toContain('Preset: Sales call')
     expect(doc).toContain('2026')
     expect(doc).toContain('## Summary\nShipped.')

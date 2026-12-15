@@ -2,25 +2,14 @@
 // over the Rust commands in src-tauri/src (main.rs, desktop.rs). Installed
 // before the app renders by src/main.tsx.
 //
-// Ollama's protocol stays here in TypeScript (src/lib/ollama.ts); the Rust
-// side only performs the HTTP, and only to a local URL. Gemma 4 (built-in),
-// Whisper and the speaker model run in the Rust process.
+// Everything runs in the Rust process: Gemma 4 (llama.cpp), Whisper and the
+// speaker model. The app talks to no server, local or remote.
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import type { GhostAPI, NativeAudioEvent, OllamaMessage, StreamChunk, StreamResult } from '../types'
+import type { GhostAPI, NativeAudioEvent, LlmMessage, StreamChunk, StreamResult } from '../types'
 import { SHORTCUT_ACTIONS, formatAccelerator, isMacPlatform, isValidAccelerator, type ShortcutAction, type Shortcuts } from '../lib/shortcuts'
-import {
-  CLOUD_MODEL_ERROR,
-  REMOTE_OLLAMA_ERROR,
-  isCloudModel,
-  isEmbeddingModel,
-  isLocalOllamaUrl,
-  normalizeOllamaUrl,
-  parseStreamLine,
-  type OllamaTagModel,
-} from '../lib/ollama'
 import {
   isLlamaCppModel,
   llamaCppFileName,
@@ -28,8 +17,6 @@ import {
   toModelListEntry,
   type LlamaCppInstalledModel,
 } from '../lib/llamacpp'
-import { embeddingPrefix, findModel } from '../lib/rag'
-import { TauriDocumentStore, type Embedder } from './tauriDocuments'
 
 export const NOT_AVAILABLE = 'Not available in the Tauri version yet.'
 
@@ -54,73 +41,10 @@ function channel<T>(event: string) {
 }
 
 const streamChunks = channel<StreamChunk>('builtin-chunk')
-const httpLines = channel<{ requestId: string; line: string }>('http-line')
 const llamaProgress = channel<{ id: string; downloaded: number; total: number }>('llamacpp-progress')
 const whisperProgress = channel<{ status: string; message: string; progress: number; model?: string }>('whisper-progress')
 const listenEvents = channel<NativeAudioEvent>('listen-event')
 const embedProgress = channel<{ status: 'download' | 'ready' | 'error'; message: string; progress: number }>('embed-progress')
-// Ollama chunks are parsed here and handed to the same subscribers as the built-in ones
-const chunkSubscribers = new Set<Handler<StreamChunk>>()
-streamChunks.subscribe(chunk => chunkSubscribers.forEach(h => h(chunk)))
-
-// --- Ollama over the app's local-only HTTP ---
-
-interface HttpResponse { ok: boolean; status: number; body: string; error?: string }
-
-// Names of cloud models seen in the last /api/tags (requests to them are refused)
-let cloudModelNames = new Set<string>()
-let embeddingModelNames: string[] = []
-
-function blockedOllamaRequest(baseUrl: unknown, model: unknown): string | null {
-  if (!isLocalOllamaUrl(baseUrl)) return REMOTE_OLLAMA_ERROR
-  if (typeof model === 'string' && (isCloudModel(model) || cloudModelNames.has(model))) return CLOUD_MODEL_ERROR
-  return null
-}
-
-function ollamaError(status: number, body: string): string {
-  let msg = body
-  try { msg = JSON.parse(body).error || body } catch {}
-  return `Ollama ${status}: ${msg || 'request failed'}`
-}
-
-// Ollama embeddings for documents (the installed model matching the setting), or none
-function ollamaEmbedder(baseUrl: string, model: string): { embed: Embedder; model: string | null } {
-  const installed = findModel(embeddingModelNames.map(name => ({ name })), model)?.name
-  if (!installed || blockedOllamaRequest(baseUrl, installed)) return { embed: null, model: null }
-  const embed = async (texts: string[], kind: 'query' | 'document') => {
-    const prefix = embeddingPrefix(installed, kind)
-    const res = await invoke<HttpResponse>('local_http', {
-      url: `${normalizeOllamaUrl(baseUrl)}/api/embed`,
-      method: 'POST',
-      body: JSON.stringify({ model: installed, input: texts.map(t => prefix + t) }),
-    })
-    if (res.error) throw new Error(res.error)
-    if (!res.ok) throw new Error(ollamaError(res.status, res.body))
-    const data = JSON.parse(res.body)
-    if (!Array.isArray(data.embeddings) || data.embeddings.length !== texts.length) throw new Error('Unexpected embedding response')
-    return data.embeddings as number[][]
-  }
-  return { embed, model: installed }
-}
-
-const documents = new TauriDocumentStore()
-
-async function ollamaStatus(baseUrl: string) {
-  if (!isLocalOllamaUrl(baseUrl)) return { connected: false, models: [], error: REMOTE_OLLAMA_ERROR }
-  const res = await invoke<HttpResponse>('local_http', { url: `${normalizeOllamaUrl(baseUrl)}/api/tags`, method: 'GET', timeoutMs: 3000 })
-  if (!res.ok) return { connected: false, models: [] }
-  try {
-    const data = JSON.parse(res.body)
-    const all: OllamaTagModel[] = Array.isArray(data.models) ? data.models : []
-    cloudModelNames = new Set(all.filter(m => isCloudModel(m)).map(m => m.name))
-    const local = all.filter(m => !isCloudModel(m))
-    embeddingModelNames = local.filter(m => isEmbeddingModel(m)).map(m => m.name)
-    return { connected: true, models: local.filter(m => !isEmbeddingModel(m)) as any[], embeddingModels: embeddingModelNames }
-  } catch {
-    return { connected: false, models: [] }
-  }
-}
-
 async function builtInModels() {
   try {
     const list = await invoke<{ installed: LlamaCppInstalledModel[] }>('builtin_list')
@@ -132,7 +56,7 @@ async function builtInModels() {
 
 // --- built-in engine (Gemma 4 in the app process) ---
 
-function builtInRequest(model: string, messages: OllamaMessage[], think: boolean | undefined) {
+function builtInRequest(model: string, messages: LlmMessage[], think: boolean | undefined) {
   const fileName = llamaCppFileName(model)
   if (!fileName) throw new Error('Unknown built-in model')
   // Images go to Gemma's vision projector (the Rust side says when it's missing)
@@ -184,111 +108,37 @@ async function updateShortcuts(shortcuts: Shortcuts): Promise<{ failed: Shortcut
 }
 
 export const tauriGhostAPI: GhostAPI = {
-  async ollamaChat(payload) {
-    if (isLlamaCppModel(payload.model)) {
-      try {
-        const req = builtInRequest(payload.model, payload.messages, payload.think)
-        const res = await invoke<StreamResult>('builtin_chat', {
-          requestId: crypto.randomUUID(), ...req, numCtx: payload.options?.num_ctx, stream: false,
-        })
-        return res.success
-          ? { success: true, message: { role: 'assistant' as const, content: res.content ?? '' } }
-          : { success: false, error: res.error }
-      } catch (err: any) {
-        return { success: false, error: err?.message ?? String(err) }
-      }
-    }
-    const blocked = blockedOllamaRequest(payload.baseUrl, payload.model)
-    if (blocked) return { success: false, error: blocked }
-    const res = await invoke<HttpResponse>('local_http', {
-      url: `${normalizeOllamaUrl(payload.baseUrl)}/api/chat`,
-      method: 'POST',
-      body: JSON.stringify({
-        model: payload.model,
-        messages: payload.messages,
-        stream: false,
-        ...(payload.think !== undefined ? { think: payload.think } : {}),
-        ...(payload.options ? { options: payload.options } : {}),
-      }),
-    })
-    if (res.error) return { success: false, error: res.error }
-    if (!res.ok) return { success: false, error: ollamaError(res.status, res.body) }
+  async chat(payload) {
     try {
-      return { success: true, message: JSON.parse(res.body).message }
-    } catch {
-      return { success: false, error: 'Unexpected response from Ollama' }
-    }
-  },
-
-  async ollamaChatStream(payload) {
-    const { requestId } = payload
-    if (isLlamaCppModel(payload.model)) {
-      try {
-        const req = builtInRequest(payload.model, payload.messages, payload.think)
-        await streamChunks.whenListening()
-        return await invoke<StreamResult>('builtin_chat', { requestId, ...req, numCtx: payload.options?.num_ctx, stream: true })
-      } catch (err: any) {
-        return { success: false, error: err?.message ?? String(err) }
-      }
-    }
-    const blocked = blockedOllamaRequest(payload.baseUrl, payload.model)
-    if (blocked) return { success: false, error: blocked }
-
-    let content = ''
-    let thinking = ''
-    let doneReason: string | undefined
-    let streamError: string | undefined
-    const unsubscribe = httpLines.subscribe(({ requestId: id, line: raw }) => {
-      if (id !== requestId || streamError) return
-      const line = parseStreamLine(raw)
-      if (!line) return
-      if (line.error) {
-        streamError = line.error
-        void invoke('stream_abort', { requestId })
-        return
-      }
-      if (line.doneReason) doneReason = line.doneReason
-      if (!line.content && !line.thinking) return
-      content += line.content
-      thinking += line.thinking
-      const chunk = { requestId, content: line.content, thinking: line.thinking }
-      chunkSubscribers.forEach(h => h(chunk))
-    })
-    try {
-      await httpLines.whenListening()
-      const res = await invoke<{ ok: boolean; status: number; body: string; aborted: boolean; error?: string }>('local_http_stream', {
-        requestId,
-        url: `${normalizeOllamaUrl(payload.baseUrl)}/api/chat`,
-        body: JSON.stringify({
-          model: payload.model,
-          messages: payload.messages,
-          stream: true,
-          ...(payload.think === false ? { think: false } : {}),
-          ...(payload.options ? { options: payload.options } : {}),
-        }),
+      const req = builtInRequest(payload.model, payload.messages, payload.think)
+      const res = await invoke<StreamResult>('builtin_chat', {
+        requestId: crypto.randomUUID(), ...req, numCtx: payload.options?.num_ctx, stream: false,
       })
-      if (streamError) return { success: false, error: streamError, content, thinking }
-      if (res.aborted) return { success: true, aborted: true, content, thinking }
-      if (res.error) return { success: false, error: res.error, content, thinking }
-      if (!res.ok) return { success: false, error: ollamaError(res.status, res.body), content, thinking }
-      return { success: true, content, thinking, doneReason }
-    } finally {
-      unsubscribe()
+      return res.success
+        ? { success: true, message: { role: 'assistant' as const, content: res.content ?? '' } }
+        : { success: false, error: res.error }
+    } catch (err: any) {
+      return { success: false, error: err?.message ?? String(err) }
     }
   },
 
-  async ollamaAbort(requestId) {
+  async chatStream(payload) {
+    try {
+      const req = builtInRequest(payload.model, payload.messages, payload.think)
+      await streamChunks.whenListening()
+      return await invoke<StreamResult>('builtin_chat', { requestId: payload.requestId, ...req, numCtx: payload.options?.num_ctx, stream: true })
+    } catch (err: any) {
+      return { success: false, error: err?.message ?? String(err) }
+    }
+  },
+
+  async chatAbort(requestId) {
     return { aborted: await invoke<boolean>('stream_abort', { requestId }) }
   },
 
-  async ollamaStatus(baseUrl) {
-    const [status, builtIn] = await Promise.all([ollamaStatus(baseUrl), builtInModels()])
-    return {
-      ...status,
-      connected: status.connected || builtIn.length > 0,
-      models: [...status.models, ...builtIn],
-      ollamaConnected: status.connected,
-    }
+  async modelStatus() {
+    const models = await builtInModels()
+    return { connected: models.length > 0, models }
   },
 
   llamaCppList: () => invoke('builtin_list'),
@@ -315,34 +165,14 @@ export const tauriGhostAPI: GhostAPI = {
   },
   sessionsDeleteAll: () => invoke('sessions_delete_all'),
 
-  // Documents: files read in Rust (docs.rs), chunking/ranking in tauriDocuments.ts
-  docsList: async () => ({ docs: await documents.list() }),
-  docsAdd: async opts => {
-    const { embed, model } = ollamaEmbedder(opts.baseUrl, opts.embeddingModel)
-    return documents.add(embed, model)
-  },
-  docsRemove: async id => {
-    await documents.remove(id)
-    return { docs: await documents.list() }
-  },
-  docsSetEnabled: async (id, enabled) => {
-    await documents.setEnabled(id, Boolean(enabled))
-    return { docs: await documents.list() }
-  },
-  docsReindex: async opts => {
-    const { embed, model } = ollamaEmbedder(opts.baseUrl, opts.embeddingModel)
-    if (!embed || !model) return { reindexed: 0, error: 'Embedding model not installed' }
-    try {
-      return { reindexed: await documents.reindex(embed, model) }
-    } catch (err: any) {
-      return { reindexed: 0, error: err?.message ?? String(err) }
-    }
-  },
-  docsSearch: async opts => {
-    if (!(await documents.hasEnabled())) return { chunks: [] }
-    const { embed, model } = ollamaEmbedder(opts.baseUrl, opts.embeddingModel)
-    return { chunks: await documents.search(String(opts.query ?? ''), embed, model, opts.k, opts.maxTokens) }
-  },
+  // Documents: reading, chunking, the index and keyword search in Rust (docs.rs, documents.rs)
+  docsList: () => invoke('docs_list'),
+  docsAdd: () => invoke('docs_add'),
+  docsRemove: id => invoke('docs_remove', { id }),
+  docsSetEnabled: (id, enabled) => invoke('docs_set_enabled', { id, enabled: Boolean(enabled) }),
+  docsSearch: opts => invoke('docs_search', { query: String(opts.query ?? ''), k: opts.k, maxTokens: opts.maxTokens }),
+
+  markdownRender: text => invoke<string>('markdown_render', { text: String(text ?? '') }),
 
   // The display under the pointer (ScreenCaptureKit, macOS 14+), without Ghost AI's windows
   captureScreenshot: () => invoke<string | null>('screenshot_capture'),
@@ -370,15 +200,12 @@ export const tauriGhostAPI: GhostAPI = {
     await whisperProgress.whenListening()
     return invoke('whisper_load', { model, allowDownload })
   },
-  // Transcription happens in the Rust capture pipeline (nativeAudio)
-  whisperTranscribe: async () => ({ success: false, error: 'Transcription runs in the native audio pipeline' }),
   whisperStatus: () => invoke('whisper_status'),
   onWhisperProgress: cb => whisperProgress.subscribe(cb),
 
   // Speaker separation: the Rust pipeline embeds each system-audio phrase
-  // once the model is loaded and sends it with the phrase (nativeAudio)
+  // once the model is loaded and labels it (diarize.rs)
   embedLoad: (allowDownload = false) => invoke('speaker_load', { allowDownload }),
-  embedSpeaker: async () => ({ success: false, error: 'Speaker embeddings run in the native audio pipeline' }),
   embedStatus: () => invoke('speaker_status'),
   onEmbedProgress: cb => embedProgress.subscribe(cb),
 
@@ -394,10 +221,7 @@ export const tauriGhostAPI: GhostAPI = {
 
   copyText: text => invoke('copy_text', { text }),
 
-  onStreamChunk: cb => {
-    chunkSubscribers.add(cb)
-    return () => { chunkSubscribers.delete(cb) }
-  },
+  onStreamChunk: cb => streamChunks.subscribe(cb),
   // Global shortcuts and the tray
   onScreenshotCaptured: cb => screenshotCaptured.subscribe(cb),
   onFocusInput: cb => focusInput.subscribe(() => cb()),
@@ -418,6 +242,9 @@ export const tauriGhostAPI: GhostAPI = {
     },
     stop: () => invoke('audio_stop'),
     onEvent: cb => listenEvents.subscribe(cb),
+    reset: () => invoke('transcript_reset'),
+    setSpeakers: (enabled, threshold) => invoke('speakers_set', { enabled, threshold }),
+    mergeSpeakers: (from, to) => invoke('speakers_merge', { from, to }),
   },
 }
 

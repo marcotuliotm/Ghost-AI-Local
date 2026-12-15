@@ -78,7 +78,7 @@ describe('App', () => {
       fireEvent.click(settingsButton)
 
       expect(screen.getByText('Settings')).toBeInTheDocument()
-      expect(screen.getByText('Ollama Connection')).toBeInTheDocument()
+      expect(screen.getByText('Built-in engine (llama.cpp)')).toBeInTheDocument()
 
       // Find the Settings panel's back button (not the hidden Overlay's buttons)
       // The Settings header has "Settings" text; its sibling button is the back arrow
@@ -144,7 +144,7 @@ describe('App', () => {
     })
 
     it('should not show the setup to existing users', async () => {
-      window.ghostAPI.settingsLoad = vi.fn().mockResolvedValue({ settings: { selectedModel: 'gemma4:latest' } })
+      window.ghostAPI.settingsLoad = vi.fn().mockResolvedValue({ settings: { selectedModel: 'llama.cpp/gemma-4-E4B-it.Q4_K_M' } })
       render(<App />)
       await waitFor(() => expect(window.ghostAPI.settingsSave).toHaveBeenCalled())
       expect(screen.queryByText('Welcome to Ghost AI')).toBeNull()

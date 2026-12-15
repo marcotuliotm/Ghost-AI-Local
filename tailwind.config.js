@@ -3,6 +3,8 @@ module.exports = {
   content: [
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
+    // Reply HTML is built in Rust with these classes
+    "./src-tauri/src/markdown.rs",
   ],
   theme: {
     extend: {

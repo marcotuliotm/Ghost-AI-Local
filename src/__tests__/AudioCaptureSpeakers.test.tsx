@@ -1,55 +1,25 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { AudioCapture } from '../components/AudioCapture'
+import { nativeAudio, segment } from './fixtures'
 
-// End-to-end through the capture graph: system audio (and mic in Both mode)
-// on a 16 kHz ScriptProcessor graph, Whisper/embeddings mocked per segment.
+// Phrases arrive from Rust already labeled (speaker, question, echo
+// retraction; diarize.rs has the clustering and echo tests). Here: what the
+// UI does with those labels, and what it tells Rust.
 
 const settings = {
-  selectedModel: 'gemma4:latest',
-  ollamaBaseUrl: 'http://localhost:11434',
+  selectedModel: 'llama.cpp/gemma-4-E4B-it.Q4_K_M',
   transcriptionInterval: 10,
   speakerThreshold: 0.85,
 }
 
-const tone = (n: number) => Float32Array.from({ length: n }, (_, i) => 0.2 * Math.sin(i / 5))
-// One spoken phrase: ~1s of speech closed by ~1s of silence
-const phrase = (send: (d: Float32Array) => void) => {
-  for (let i = 0; i < 4; i++) send(tone(4096))
-  for (let i = 0; i < 4; i++) send(new Float32Array(4096))
-}
-
-let processors: any[] = []
-let BaseContext: any
-
 beforeEach(() => {
-  processors = []
-  BaseContext = (globalThis as any).AudioContext
-  class Ctx16k extends BaseContext {
-    sampleRate = 16000
-    createScriptProcessor() {
-      const p = { connect: vi.fn(), disconnect: vi.fn(), onaudioprocess: null as any }
-      processors.push(p)
-      return p
-    }
-  }
-  ;(globalThis as any).AudioContext = Ctx16k
-
-  // System audio needs a stream with an audio track
-  const track = { onended: null, stop: vi.fn() }
-  const systemStream = { getTracks: () => [track], getAudioTracks: () => [track], getVideoTracks: () => [] }
-  vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValue(systemStream as any)
-
   window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready' })
   window.ghostAPI.embedLoad = vi.fn().mockResolvedValue({ status: 'ready' })
 })
 
-afterEach(() => {
-  ;(globalThis as any).AudioContext = BaseContext
-})
-
-const feeder = (n: number) => (data: Float32Array) =>
-  processors[n].onaudioprocess({ inputBuffer: { getChannelData: () => data } })
+const say = (channel: 'mic' | 'system', text: string, extra: Parameters<typeof segment>[2] = {}) =>
+  act(() => nativeAudio().emit(segment(channel, text, extra)))
 
 async function startRecording(source: 'System' | 'Both', { speakers = true } = {}) {
   fireEvent.click(await screen.findByText(source))
@@ -58,15 +28,18 @@ async function startRecording(source: 'System' | 'Both', { speakers = true } = {
     await waitFor(() => expect(window.ghostAPI.embedLoad).toHaveBeenCalled())
   }
   fireEvent.click(screen.getByTitle(/Transcribe/))
-  await waitFor(() => expect(processors).toHaveLength(source === 'Both' ? 2 : 1))
+  await waitFor(() => expect(nativeAudio().start).toHaveBeenCalled())
 }
+
+const renderCapture = (props: Partial<Parameters<typeof AudioCapture>[0]> = {}) =>
+  render(<AudioCapture onTranscription={vi.fn()} onSummarize={vi.fn()} onSummarizePT={vi.fn()} isConnected settings={settings} {...props} />)
 
 describe('AudioCapture speaker model download', () => {
   it('should download the speaker model only after the user clicks Download', async () => {
     window.ghostAPI.embedLoad = vi.fn()
       .mockResolvedValueOnce({ status: 'missing' })
       .mockResolvedValueOnce({ status: 'ready' })
-    render(<AudioCapture onTranscription={vi.fn()} onSummarize={vi.fn()} onSummarizePT={vi.fn()} onTranscriptChange={vi.fn()} isConnected settings={settings} />)
+    renderCapture({ onTranscriptChange: vi.fn() })
     fireEvent.click(await screen.findByText('System'))
     fireEvent.click(screen.getByText('Speakers'))
 
@@ -81,21 +54,21 @@ describe('AudioCapture speaker model download', () => {
 })
 
 describe('AudioCapture speakers, questions and echo', () => {
-  it('should label system voices A and B and let the user rename them', async () => {
-    window.ghostAPI.whisperTranscribe = vi.fn()
-      .mockResolvedValueOnce({ success: true, text: 'Welcome everyone to the meeting.' })
-      .mockResolvedValueOnce({ success: true, text: 'Thanks, glad to be here.' })
-    window.ghostAPI.embedSpeaker = vi.fn()
-      .mockResolvedValueOnce({ success: true, embedding: [1, 0, 0] })
-      .mockResolvedValueOnce({ success: true, embedding: [0, 1, 0] })
+  it('should tell the native pipeline when Speakers is on and how strict it is', async () => {
+    const { rerender } = renderCapture()
+    await waitFor(() => expect(nativeAudio().setSpeakers).toHaveBeenLastCalledWith(false, 0.85))
+    fireEvent.click(await screen.findByText('Speakers'))
+    await waitFor(() => expect(nativeAudio().setSpeakers).toHaveBeenLastCalledWith(true, 0.85))
+    rerender(<AudioCapture onTranscription={vi.fn()} onSummarize={vi.fn()} onSummarizePT={vi.fn()} isConnected settings={{ ...settings, speakerThreshold: 0.7 }} />)
+    await waitFor(() => expect(nativeAudio().setSpeakers).toHaveBeenLastCalledWith(true, 0.7))
+  })
+
+  it('should show the labels and let the user rename them', async () => {
     const onTranscriptChange = vi.fn()
-    render(<AudioCapture onTranscription={vi.fn()} onSummarize={vi.fn()} onSummarizePT={vi.fn()} onTranscriptChange={onTranscriptChange} isConnected settings={settings} />)
+    renderCapture({ onTranscriptChange })
     await startRecording('System')
-    const system = feeder(0)
-    phrase(system)
-    await screen.findByText('Welcome everyone to the meeting.')
-    phrase(system)
-    await screen.findByText('Thanks, glad to be here.')
+    say('system', 'Welcome everyone to the meeting.', { speaker: 'A' })
+    say('system', 'Thanks, glad to be here.', { speaker: 'B' })
     expect(onTranscriptChange).toHaveBeenLastCalledWith('A: Welcome everyone to the meeting.\nB: Thanks, glad to be here.', ['A', 'B'])
 
     fireEvent.click(screen.getByRole('button', { name: 'A' }))
@@ -115,26 +88,12 @@ describe('AudioCapture speakers, questions and echo', () => {
   })
 
   it('should rename a speaker who spoke more than once, even while they keep talking', async () => {
-    window.ghostAPI.whisperTranscribe = vi.fn()
-      .mockResolvedValueOnce({ success: true, text: 'Hi, I am the host.' })
-      .mockResolvedValueOnce({ success: true, text: 'Hello there.' })
-      .mockResolvedValueOnce({ success: true, text: 'Let us begin.' })
-      .mockResolvedValueOnce({ success: true, text: 'First item is the budget.' })
-    window.ghostAPI.embedSpeaker = vi.fn()
-      .mockResolvedValueOnce({ success: true, embedding: [1, 0] })
-      .mockResolvedValueOnce({ success: true, embedding: [0, 1] })
-      .mockResolvedValueOnce({ success: true, embedding: [1, 0] })
-      .mockResolvedValueOnce({ success: true, embedding: [1, 0] })
     const onTranscriptChange = vi.fn()
-    render(<AudioCapture onTranscription={vi.fn()} onSummarize={vi.fn()} onSummarizePT={vi.fn()} onTranscriptChange={onTranscriptChange} isConnected settings={settings} />)
+    renderCapture({ onTranscriptChange })
     await startRecording('System')
-    const system = feeder(0)
-    phrase(system)
-    await screen.findByText('Hi, I am the host.')
-    phrase(system)
-    await screen.findByText('Hello there.')
-    phrase(system)
-    await screen.findByText('Let us begin.')
+    say('system', 'Hi, I am the host.', { speaker: 'A' })
+    say('system', 'Hello there.', { speaker: 'B' })
+    say('system', 'Let us begin.', { speaker: 'A' })
 
     // A has two chips; clicking the first opens one input, and it stays open
     fireEvent.click(screen.getAllByRole('button', { name: 'A' })[0])
@@ -143,7 +102,7 @@ describe('AudioCapture speakers, questions and echo', () => {
     fireEvent.change(input, { target: { value: 'Ana' } })
 
     // A keeps talking while the name is being typed
-    phrase(system)
+    say('system', 'First item is the budget.', { speaker: 'A' })
     await screen.findByText(/First item is the budget/)
     expect(screen.getByLabelText('Name for speaker A')).toHaveValue('Ana')
 
@@ -153,29 +112,15 @@ describe('AudioCapture speakers, questions and echo', () => {
       'Ana: Hi, I am the host.\nB: Hello there.\nAna: Let us begin. First item is the budget.', ['Ana', 'B'])
   })
 
-  it('should merge two speakers when one gets the name of the other, and keep them merged', async () => {
-    window.ghostAPI.whisperTranscribe = vi.fn()
-      .mockResolvedValueOnce({ success: true, text: 'Welcome.' })
-      .mockResolvedValueOnce({ success: true, text: 'Thanks for having me.' })
-      .mockResolvedValueOnce({ success: true, text: 'It is great to be here.' })
-      .mockResolvedValueOnce({ success: true, text: 'Shall we start?' })
-      .mockResolvedValueOnce({ success: true, text: 'Sure, go ahead.' })
-    // B and C are the same guest, split by the voice clustering
-    window.ghostAPI.embedSpeaker = vi.fn()
-      .mockResolvedValueOnce({ success: true, embedding: [1, 0, 0] })
-      .mockResolvedValueOnce({ success: true, embedding: [0, 1, 0] })
-      .mockResolvedValueOnce({ success: true, embedding: [0, 0.6, 0.8] })
-      .mockResolvedValueOnce({ success: true, embedding: [1, 0, 0] })
-      .mockResolvedValueOnce({ success: true, embedding: [0, 0.6, 0.8] })
+  it('should merge two speakers when one gets the name of the other', async () => {
     const onTranscriptChange = vi.fn()
-    render(<AudioCapture onTranscription={vi.fn()} onSummarize={vi.fn()} onSummarizePT={vi.fn()} onTranscriptChange={onTranscriptChange} isConnected settings={settings} />)
+    renderCapture({ onTranscriptChange })
     await startRecording('System')
-    const system = feeder(0)
-    for (const text of ['Welcome.', 'Thanks for having me.', 'It is great to be here.', 'Shall we start?']) {
-      phrase(system)
-      await screen.findByText(text)
-    }
-    expect(screen.getByRole('button', { name: 'C' })).toBeInTheDocument()
+    // B and C are the same guest, split by the voice clustering
+    say('system', 'Welcome.', { speaker: 'A' })
+    say('system', 'Thanks for having me.', { speaker: 'B' })
+    say('system', 'It is great to be here.', { speaker: 'C' })
+    say('system', 'Shall we start?', { speaker: 'A' })
 
     fireEvent.click(screen.getByRole('button', { name: 'B' }))
     fireEvent.change(screen.getByLabelText('Name for speaker B'), { target: { value: 'Maria' } })
@@ -184,25 +129,19 @@ describe('AudioCapture speakers, questions and echo', () => {
     fireEvent.change(screen.getByLabelText('Name for speaker C'), { target: { value: 'maria' } })
     fireEvent.keyDown(screen.getByLabelText('Name for speaker C'), { key: 'Enter' })
 
+    // Rust folds C's voice into B, so the guest's next phrases come as B
+    expect(nativeAudio().mergeSpeakers).toHaveBeenCalledWith('C', 'B')
     expect(screen.queryByRole('button', { name: 'C' })).not.toBeInTheDocument()
     expect(screen.getByText('Thanks for having me. It is great to be here.')).toBeInTheDocument()
-    expect(onTranscriptChange).toHaveBeenLastCalledWith(
-      'A: Welcome.\nMaria: Thanks for having me. It is great to be here.\nA: Shall we start?', ['A', 'Maria'])
-
-    // The guest's next words go to Maria, not to C
-    phrase(system)
-    await screen.findByText('Sure, go ahead.')
+    say('system', 'Sure, go ahead.', { speaker: 'B' })
     expect(onTranscriptChange).toHaveBeenLastCalledWith(
       'A: Welcome.\nMaria: Thanks for having me. It is great to be here.\nA: Shall we start?\nMaria: Sure, go ahead.', ['A', 'Maria'])
   })
 
   it('should cancel a rename with Esc', async () => {
-    window.ghostAPI.whisperTranscribe = vi.fn().mockResolvedValue({ success: true, text: 'Hello from the call.' })
-    window.ghostAPI.embedSpeaker = vi.fn().mockResolvedValue({ success: true, embedding: [1, 0] })
-    render(<AudioCapture onTranscription={vi.fn()} onSummarize={vi.fn()} onSummarizePT={vi.fn()} isConnected settings={settings} />)
+    renderCapture()
     await startRecording('System')
-    phrase(feeder(0))
-    await screen.findByText('Hello from the call.')
+    say('system', 'Hello from the call.', { speaker: 'A' })
     fireEvent.click(screen.getByRole('button', { name: 'A' }))
     const input = screen.getByLabelText('Name for speaker A')
     fireEvent.change(input, { target: { value: 'Bob' } })
@@ -210,83 +149,48 @@ describe('AudioCapture speakers, questions and echo', () => {
     expect(screen.getByRole('button', { name: 'A' })).toBeInTheDocument()
   })
 
-  it('should suggest a reply as soon as the other side asks a question', async () => {
-    window.ghostAPI.whisperTranscribe = vi.fn()
-      .mockResolvedValueOnce({ success: true, text: 'Our budget is about ten thousand.' })
-      .mockResolvedValueOnce({ success: true, text: 'Can you deliver by Friday?' })
-    window.ghostAPI.embedSpeaker = vi.fn().mockResolvedValue({ success: true, embedding: [1, 0] })
+  it('should suggest a reply as soon as the other side asks a question, once per cooldown', async () => {
     const onTranscription = vi.fn()
-    render(<AudioCapture onTranscription={onTranscription} onSummarize={vi.fn()} onSummarizePT={vi.fn()} isConnected settings={settings} />)
+    renderCapture({ onTranscription })
     await startRecording('System')
     fireEvent.click(screen.getByText('Questions'))
 
-    phrase(feeder(0))
-    await screen.findByText('Our budget is about ten thousand.')
+    say('system', 'Our budget is about ten thousand.', { speaker: 'A' })
     expect(onTranscription).not.toHaveBeenCalled()
 
-    phrase(feeder(0))
-    await waitFor(() => expect(onTranscription).toHaveBeenCalledWith('A: Can you deliver by Friday?'))
+    say('system', 'Can you deliver by Friday?', { speaker: 'A', question: true })
+    expect(onTranscription).toHaveBeenCalledWith('A: Can you deliver by Friday?')
+    // The rest of the same question, split into a second phrase
+    say('system', 'Or next week?', { speaker: 'A', question: true })
     expect(onTranscription).toHaveBeenCalledTimes(1)
   })
 
   it('should not answer questions when the mode is off', async () => {
-    window.ghostAPI.whisperTranscribe = vi.fn().mockResolvedValue({ success: true, text: 'Can you deliver by Friday?' })
     const onTranscription = vi.fn()
-    render(<AudioCapture onTranscription={onTranscription} onSummarize={vi.fn()} onSummarizePT={vi.fn()} isConnected settings={settings} />)
+    renderCapture({ onTranscription })
     await startRecording('System', { speakers: false })
-    phrase(feeder(0))
+    say('system', 'Can you deliver by Friday?', { question: true })
     await screen.findByText('Can you deliver by Friday?')
     expect(onTranscription).not.toHaveBeenCalled()
   })
 
-  it('should drop mic text that echoes the speakers in Both mode', async () => {
-    // Segments are transcribed in the order they close: system first, then the mic echo, then real mic speech
-    window.ghostAPI.whisperTranscribe = vi.fn()
-      .mockResolvedValueOnce({ success: true, text: 'We should ship the release on Friday.' })
-      .mockResolvedValueOnce({ success: true, text: 'we should ship the release on friday' })
-      .mockResolvedValueOnce({ success: true, text: 'Sounds good to me.' })
-    window.ghostAPI.embedSpeaker = vi.fn().mockResolvedValue({ success: true, embedding: [1, 0] })
+  it('should retract a mic echo that was shown before the system audio', async () => {
     const onTranscriptChange = vi.fn()
-    render(<AudioCapture onTranscription={vi.fn()} onSummarize={vi.fn()} onSummarizePT={vi.fn()} onTranscriptChange={onTranscriptChange} isConnected settings={settings} />)
+    renderCapture({ onTranscriptChange })
     await startRecording('Both')
-    const mic = feeder(0)
-    const system = feeder(1)
-
-    phrase(system)
-    await screen.findByText('We should ship the release on Friday.')
-    phrase(mic) // echo
-    phrase(mic) // the user's own reply
-    await screen.findByText('Sounds good to me.')
-    expect(onTranscriptChange).toHaveBeenLastCalledWith('A: We should ship the release on Friday.\nYou: Sounds good to me.', ['A', 'You'])
-    expect(screen.queryByText('we should ship the release on friday')).toBeNull()
-  })
-
-  it('should retract a mic echo that was transcribed before the system audio', async () => {
-    window.ghostAPI.whisperTranscribe = vi.fn()
-      .mockResolvedValueOnce({ success: true, text: 'let us review the roadmap now' })
-      .mockResolvedValueOnce({ success: true, text: "Let's review the roadmap now." })
-    window.ghostAPI.embedSpeaker = vi.fn().mockResolvedValue({ success: true, embedding: [1, 0] })
-    const onTranscriptChange = vi.fn()
-    render(<AudioCapture onTranscription={vi.fn()} onSummarize={vi.fn()} onSummarizePT={vi.fn()} onTranscriptChange={onTranscriptChange} isConnected settings={settings} />)
-    await startRecording('Both')
-    phrase(feeder(0)) // mic hears it first
+    say('mic', 'let us review the roadmap now', { speaker: 'You' })
     await screen.findByText('let us review the roadmap now')
-    phrase(feeder(1)) // then the system channel
-    await screen.findByText("Let's review the roadmap now.")
+    say('system', "Let's review the roadmap now.", { speaker: 'A', retract: 'let us review the roadmap now' })
     expect(screen.queryByText('let us review the roadmap now')).toBeNull()
     expect(onTranscriptChange).toHaveBeenLastCalledWith("A: Let's review the roadmap now.", ['A'])
   })
 
-  it('should keep both channels when they say different things', async () => {
-    window.ghostAPI.whisperTranscribe = vi.fn()
-      .mockResolvedValueOnce({ success: true, text: 'What is your timeline for this?' })
-      .mockResolvedValueOnce({ success: true, text: 'We plan to launch in March.' })
-    window.ghostAPI.embedSpeaker = vi.fn().mockResolvedValue({ success: true, embedding: [1, 0] })
-    render(<AudioCapture onTranscription={vi.fn()} onSummarize={vi.fn()} onSummarizePT={vi.fn()} isConnected settings={settings} />)
-    await startRecording('Both')
-    phrase(feeder(1))
-    await screen.findByText('What is your timeline for this?')
-    phrase(feeder(0))
-    await screen.findByText('We plan to launch in March.')
+  it('should start over in Rust when the transcript is cleared', async () => {
+    renderCapture()
+    await startRecording('System')
+    say('system', 'Hello from the call.', { speaker: 'A' })
+    fireEvent.click(screen.getByText('Clear'))
+    expect(nativeAudio().reset).toHaveBeenCalled()
+    expect(screen.queryByText('Hello from the call.')).toBeNull()
   })
 })

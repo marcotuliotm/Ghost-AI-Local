@@ -1,9 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import type { ChatMessage, OllamaMessage, OllamaModel, Settings, StreamResult } from '../types'
+import type { ChatMessage, LlmMessage, ModelInfo, Settings, StreamResult } from '../types'
 import { estimateMessageTokens, fitHistoryToBudget, promptBudget, transcriptSystemMessage, transcriptTail, type ContextUsage } from '../lib/context'
-import { DEFAULT_EMBEDDING_MODEL, DOCUMENTS_SHARE, documentsSystemMessage, fitChunks, uniqueSources } from '../lib/rag'
-import { isReasoningActive } from '../lib/ollama'
-import { isLlamaCppModel } from '../lib/llamacpp'
+import { DOCUMENTS_SHARE, documentsSystemMessage, fitChunks, uniqueSources } from '../lib/rag'
+import { DEFAULT_MODEL, isReasoningActive } from '../lib/llamacpp'
 import { DEFAULT_PRESET_ID, defaultPresets, getActivePreset } from '../lib/presets'
 import { mergeSettings } from '../lib/settings'
 import { DEFAULT_TRANSCRIPTION_LANGUAGE, DEFAULT_WHISPER_MODEL } from '../lib/whisper'
@@ -23,8 +22,7 @@ export interface SendMessageOptions {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  ollamaBaseUrl: 'http://localhost:11434',
-  selectedModel: 'gemma4:latest',
+  selectedModel: DEFAULT_MODEL,
   opacity: 0.9,
   fontSize: 13, // body text (px); the whole UI scales with it
   transcriptionInterval: 10,
@@ -38,7 +36,6 @@ export const DEFAULT_SETTINGS: Settings = {
   shortcuts: { ...DEFAULT_SHORTCUTS },
   hideFromScreenShare: true,
   onboardingCompleted: false,
-  embeddingModel: DEFAULT_EMBEDDING_MODEL,
   saveSessions: false, // session history is opt-in
 }
 
@@ -60,7 +57,7 @@ interface ActiveRequest {
   thinking: string
 }
 
-// Shown on replies cut short by the context window (Ollama done_reason "length")
+// Shown on replies cut short by the context window (done reason "length")
 export const NOTICE_ANSWERED_WITHOUT_REASONING =
   'Answered without reasoning: the context window filled up while the model was thinking. Clear the chat or use a larger context window to keep reasoning.'
 export const NOTICE_CUT_OFF =
@@ -68,20 +65,15 @@ export const NOTICE_CUT_OFF =
 export const MESSAGE_NO_ROOM =
   'The model ran out of context before it could answer. Clear the chat, or use a larger context window in Settings.'
 
-const CONNECTION_ERROR = /failed to fetch|fetch failed|econnrefused|connection refused|enotfound|network|timed out|timeout|not loaded/i
 
 export function useGhostAI() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [isStreaming, setIsStreaming] = useState(false)
-  // A chat model can be used: Ollama is up, or a built-in model is downloaded
+  // A chat model can be used: a built-in model is downloaded
   const [isConnected, setIsConnected] = useState(false)
-  // Ollama itself answered (Settings / onboarding status)
-  const [ollamaConnected, setOllamaConnected] = useState(false)
-  // Why Ollama can't be used (e.g. a non-local URL); null when fine
+  // Why the model can't be used; null when fine
   const [connectionError, setConnectionError] = useState<string | null>(null)
-  const [models, setModels] = useState<OllamaModel[]>([])
-  // Local embedding models (for document retrieval), by name
-  const [embeddingModels, setEmbeddingModels] = useState<string[]>([])
+  const [models, setModels] = useState<ModelInfo[]>([])
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   // False until the settings saved on disk have been read. Nothing is written
   // back before that, so the defaults never overwrite the stored settings.
@@ -93,7 +85,7 @@ export function useGhostAI() {
   const [shortcutErrors, setShortcutErrors] = useState<ShortcutAction[]>([])
   const activeRef = useRef<ActiveRequest | null>(null)
   // Read at request time (capabilities decide whether the model reasons)
-  const modelsRef = useRef<OllamaModel[]>([])
+  const modelsRef = useRef<ModelInfo[]>([])
   modelsRef.current = models
   const messagesRef = useRef<ChatMessage[]>([])
   // Read at request time, so queued requests use the settings of that moment
@@ -136,13 +128,11 @@ export function useGhostAI() {
 
   // Connection + model list in one request
   const refreshStatus = useCallback(async () => {
-    const result = await window.ghostAPI.ollamaStatus(settings.ollamaBaseUrl)
+    const result = await window.ghostAPI.modelStatus()
     setIsConnected(result.connected)
-    setOllamaConnected(result.ollamaConnected ?? result.connected)
     setConnectionError(result.error ?? null)
     if (result.connected) {
       setModels(result.models)
-      setEmbeddingModels(result.embeddingModels ?? [])
       // Auto-select first model if current selection is not available. Wait
       // for the stored settings: until then selectedModel is just the default.
       if (settingsLoaded && result.models.length > 0 && !result.models.find(m => m.name === settings.selectedModel)) {
@@ -150,7 +140,7 @@ export function useGhostAI() {
       }
     }
     return result
-  }, [settings.ollamaBaseUrl, settings.selectedModel, settingsLoaded])
+  }, [settings.selectedModel, settingsLoaded])
 
   const checkConnection = useCallback(async () => (await refreshStatus()).connected, [refreshStatus])
   const fetchModels = useCallback(async () => (await refreshStatus()).models, [refreshStatus])
@@ -213,7 +203,7 @@ export function useGhostAI() {
     // System prompt + transcript context go first; the chat history gets
     // whatever budget is left, newest messages first.
     const systemPrompt = options?.systemPrompt ?? getActivePreset(current).systemPrompt
-    const systemMessages: OllamaMessage[] = [{ role: 'system', content: systemPrompt }]
+    const systemMessages: LlmMessage[] = [{ role: 'system', content: systemPrompt }]
     const transcriptMsg = transcriptSystemMessage(options?.context ?? '')
     if (transcriptMsg) systemMessages.push(transcriptMsg)
 
@@ -229,7 +219,7 @@ export function useGhostAI() {
         const query = [content, transcriptTail(options?.context ?? '', 150)].filter(Boolean).join('\n')
         const maxTokens = Math.floor(budget * DOCUMENTS_SHARE)
         const { chunks } = await window.ghostAPI.docsSearch({
-          query, baseUrl: current.ollamaBaseUrl, embeddingModel: current.embeddingModel, maxTokens,
+          query, maxTokens,
         })
         const fitted = fitChunks(chunks ?? [], maxTokens)
         if (fitted.length > 0) {
@@ -242,28 +232,26 @@ export function useGhostAI() {
       }
     }
 
-    const history: OllamaMessage[] = []
+    const history: LlmMessage[] = []
     for (const msg of options?.standalone ? [userMessage] : [...currentMessages, userMessage]) {
       if (msg.role !== 'user' && msg.role !== 'assistant') continue
-      const ollamaMsg: OllamaMessage = { role: msg.role, content: msg.content }
+      const llmMsg: LlmMessage = { role: msg.role, content: msg.content }
 
       // Attach the screenshot only to the message currently being sent.
       // Re-sending every historical screenshot on each turn quickly overflows
-      // the model's context (and the runner's memory), which makes Ollama's
-      // subprocess die mid-request and surface as "400: unexpected EOF" after
-      // a few chats. The prior "[Screenshot attached]" text plus the assistant's
+      // the model's context and the engine's memory. The prior "[Screenshot attached]" text plus the assistant's
       // earlier analysis already preserve that context in the history.
       if (msg === userMessage && msg.screenshot) {
-        ollamaMsg.images = [msg.screenshot.replace(/^data:image\/\w+;base64,/, '')]
+        llmMsg.images = [msg.screenshot.replace(/^data:image\/\w+;base64,/, '')]
       }
-      history.push(ollamaMsg)
+      history.push(llmMsg)
     }
 
     const systemTokens = systemMessages.reduce((n, m) => n + estimateMessageTokens(m), 0)
     const fittedHistory = fitHistoryToBudget(history, budget - systemTokens)
-    const ollamaMessages = [...systemMessages, ...fittedHistory]
+    const llmMessages = [...systemMessages, ...fittedHistory]
     setContextUsage({
-      promptTokens: ollamaMessages.reduce((n, m) => n + estimateMessageTokens(m), 0),
+      promptTokens: llmMessages.reduce((n, m) => n + estimateMessageTokens(m), 0),
       budget,
       contextLength: current.contextLength,
       droppedMessages: history.length - fittedHistory.length,
@@ -271,11 +259,10 @@ export function useGhostAI() {
 
     const stream = async (think: boolean): Promise<StreamResult> => {
       try {
-        return await window.ghostAPI.ollamaChatStream({
+        return await window.ghostAPI.chatStream({
           requestId: active.requestId,
           model: current.selectedModel,
-          messages: ollamaMessages,
-          baseUrl: current.ollamaBaseUrl,
+          messages: llmMessages,
           options: { num_ctx: current.contextLength },
           ...(think ? {} : { think: false }),
         })
@@ -313,13 +300,7 @@ export function useGhostAI() {
       })
     } else {
       const err = result.error || 'Unknown error'
-      // Only blame connectivity for actual connection failures. A 4xx from
-      // Ollama means it IS reachable but rejected the request (bad model,
-      // context too large, etc.) — show that reason instead of "is it running?".
-      // The built-in engine runs inside the app: Ollama isn't involved
-      const message = CONNECTION_ERROR.test(err) && !isLlamaCppModel(current.selectedModel)
-        ? `Error: ${err}\n\nIs Ollama running at ${current.ollamaBaseUrl}? Start it with \`ollama serve\`.`
-        : `Error: ${err}`
+      const message = `Error: ${err}`
       updateMessage(active.assistantId, {
         content: text ? `${text}\n\n${message}` : message,
         thinking,
@@ -352,7 +333,7 @@ export function useGhostAI() {
   // Stop the reply that is streaming; queued requests still run
   const stopGeneration = useCallback(() => {
     const active = activeRef.current
-    if (active) window.ghostAPI.ollamaAbort(active.requestId)
+    if (active) window.ghostAPI.chatAbort(active.requestId)
   }, [])
 
   // Quick actions
@@ -391,10 +372,8 @@ export function useGhostAI() {
     queuedCount: queue.length,
     contextUsage,
     isConnected,
-    ollamaConnected,
     connectionError,
     models,
-    embeddingModels,
     settings,
     settingsLoaded,
     shortcutErrors,

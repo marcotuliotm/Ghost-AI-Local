@@ -3,8 +3,8 @@ import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 
 // Zero-network rule: the UI never reaches the network itself. Everything goes
-// through Tauri's IPC; Rust only talks to a local Ollama (http.rs) and
-// downloads models from huggingface.co when the user asks (models.rs).
+// through Tauri's IPC, and the Rust side opens connections for one thing only:
+// model downloads from huggingface.co that the user asks for (models.rs).
 
 const root = join(__dirname, '..', '..')
 const config = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'))
@@ -60,5 +60,18 @@ describe('network policy', () => {
     const banned = /\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|RTCPeerConnection|importScripts)\s*\(|new\s+(WebSocket|EventSource|XMLHttpRequest|RTCPeerConnection)\b|window\.open\s*\(/
     const offenders = sourceFiles(join(root, 'src')).filter(f => banned.test(readFileSync(f, 'utf8')))
     expect(offenders).toEqual([])
+  })
+
+  it('opens network connections in Rust only for model downloads', () => {
+    const banned = /\b(reqwest|ureq|hyper|TcpStream|UdpSocket|TcpListener)\b/
+    const rustDir = join(root, 'src-tauri', 'src')
+    const rustFiles = (dir: string): string[] => readdirSync(dir).flatMap(name => {
+      const path = join(dir, name)
+      return statSync(path).isDirectory() ? rustFiles(path) : name.endsWith('.rs') ? [path] : []
+    })
+    const offenders = rustFiles(rustDir)
+      .filter(f => banned.test(readFileSync(f, 'utf8')))
+      .map(f => f.slice(rustDir.length + 1))
+    expect(offenders).toEqual(['models.rs'])
   })
 })

@@ -12,9 +12,9 @@ import {
   transcriptTail,
   TRANSCRIPT_COMPACT_SHARE,
 } from '../lib/context'
-import type { OllamaMessage } from '../types'
+import type { LlmMessage } from '../types'
 
-const msg = (role: OllamaMessage['role'], content: string): OllamaMessage => ({ role, content })
+const msg = (role: LlmMessage['role'], content: string): LlmMessage => ({ role, content })
 
 describe('estimateTokens', () => {
   it('should be zero for empty text', () => {

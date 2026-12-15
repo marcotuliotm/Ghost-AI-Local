@@ -1,29 +1,30 @@
-import { useState, useRef, useCallback, useEffect } from 'react'
-import { DEFAULT_SPEAKER_THRESHOLD, SpeakerClusterer } from '../lib/diarization'
-import type { Channel } from './useTranscriptionQueue'
+import { useState, useCallback, useEffect } from 'react'
+
+// Cosine-similarity threshold when the setting is missing (wavlm-base-plus-sv
+// was tuned around 0.86): lower merges speakers, higher splits one person
+export const DEFAULT_SPEAKER_THRESHOLD = 0.85
 
 // 'missing': not downloaded; only loadEmbed(true) (a user's click) fetches it
 type EmbedStatus = 'idle' | 'loading' | 'ready' | 'error' | 'missing'
 
 /**
  * Speakers mode (hybrid diarization): the mic channel is "You"; system-audio
- * segments are fingerprinted by the local speaker-embedding model (main
- * process) and clustered into A/B/C. Falls back to "Other" when the model
- * isn't ready. The threshold is read live, so Settings changes apply to the
- * next segment.
+ * phrases are fingerprinted by the local speaker model and clustered into
+ * A/B/C, all in Rust (diarize.rs) — phrases arrive labeled. Falls back to
+ * "Other" when the model isn't ready. This hook owns the switch, the model's
+ * download/load state, and keeps Rust in step with the switch and the
+ * threshold (Settings changes apply to the next phrase).
  */
 export function useDiarization(speakerThreshold: number | undefined) {
   const [enabled, setEnabled] = useState(false)
   const [embedStatus, setEmbedStatus] = useState<EmbedStatus>('idle')
   const [embedProgress, setEmbedProgress] = useState(0)
-  const clustererRef = useRef(new SpeakerClusterer())
-  // Read inside the transcription queue, outside React's render cycle
-  const enabledRef = useRef(enabled)
-  enabledRef.current = enabled
-  const embedReadyRef = useRef(false)
-  embedReadyRef.current = embedStatus === 'ready'
-  const thresholdRef = useRef(speakerThreshold ?? DEFAULT_SPEAKER_THRESHOLD)
-  thresholdRef.current = speakerThreshold ?? DEFAULT_SPEAKER_THRESHOLD
+  const threshold = speakerThreshold ?? DEFAULT_SPEAKER_THRESHOLD
+
+  // Rust labels the phrases: tell it whether Speakers is on, and how strict
+  useEffect(() => {
+    window.ghostAPI.nativeAudio.setSpeakers(enabled, threshold).catch(() => {})
+  }, [enabled, threshold])
 
   // Speaker-embedding model: listen for load progress
   useEffect(() => {
@@ -61,26 +62,10 @@ export function useDiarization(speakerThreshold: number | undefined) {
     if (enabled && embedStatus === 'idle') loadEmbed()
   }, [enabled, embedStatus, loadEmbed])
 
-  // Speaker label for a transcribed segment ('' when Speakers is off).
-  // `audio16k` is the segment resampled to 16 kHz; `precomputed` is the
-  // embedding the native pipeline (Tauri) sent with an already transcribed
-  // segment, which carries no audio.
-  const labelFor = useCallback(async (channel: Channel, audio16k: Float32Array, precomputed?: number[]): Promise<string> => {
-    if (!enabledRef.current) return ''
-    if (channel === 'mic') return 'You'
-    let embedding: number[] | null = precomputed ?? null
-    if (!embedding && embedReadyRef.current && audio16k.length > 0) {
-      try {
-        const res = await window.ghostAPI.embedSpeaker(audio16k.buffer as ArrayBuffer)
-        if (res.success && res.embedding) embedding = res.embedding
-      } catch { /* ignore embedding failures */ }
-    }
-    return clustererRef.current.assign(embedding, thresholdRef.current)
+  // Two labels are one person (the user gave them the same name)
+  const merge = useCallback((from: string, to: string) => {
+    window.ghostAPI.nativeAudio.mergeSpeakers(from, to).catch(() => {})
   }, [])
 
-  const reset = useCallback(() => clustererRef.current.reset(), [])
-  // Two labels are one person (the user gave them the same name)
-  const merge = useCallback((from: string, to: string) => clustererRef.current.merge(from, to), [])
-
-  return { enabled, setEnabled, embedStatus, embedProgress, loadEmbed, labelFor, reset, merge }
+  return { enabled, setEnabled, embedStatus, embedProgress, loadEmbed, merge }
 }

@@ -78,7 +78,7 @@ describe('Overlay meeting notes', () => {
   })
 
   it('should save notes as Markdown with an AI-generated file name', async () => {
-    window.ghostAPI.ollamaChat = vi.fn().mockResolvedValue({ success: true, message: { role: 'assistant', content: 'Draft Review' } })
+    window.ghostAPI.chat = vi.fn().mockResolvedValue({ success: true, message: { role: 'assistant', content: 'Draft Review' } })
     const messages: ChatMessage[] = [
       { id: '1', role: 'user', content: NOTES_REQUEST, timestamp: Date.now() },
       { id: '2', role: 'assistant', content: '## Summary\nDraft due Friday.\n\n## Action items\n- [ ] Send draft — You', timestamp: Date.now(), kind: 'notes' },
@@ -95,12 +95,12 @@ describe('Overlay meeting notes', () => {
     expect(payload.content).toContain('Preset: Sales call')
     expect(payload.content).toContain('- [ ] Send draft — You')
     // The file name prompt reuses the shared helper, without reasoning
-    const nameRequest = (window.ghostAPI.ollamaChat as any).mock.calls[0][0]
+    const nameRequest = (window.ghostAPI.chat as any).mock.calls[0][0]
     expect(nameRequest.messages[0].content).toContain('meeting')
     expect(nameRequest.think).toBe(false)
   })
 
-  it('should fall back to a timestamped name when Ollama is offline', async () => {
+  it('should fall back to a timestamped name when the model is unavailable', async () => {
     const messages: ChatMessage[] = [
       { id: '2', role: 'assistant', content: '## Summary\nx', timestamp: Date.now(), kind: 'notes' },
     ]
@@ -109,7 +109,7 @@ describe('Overlay meeting notes', () => {
     await waitFor(() => expect(window.ghostAPI.saveConversation).toHaveBeenCalled())
     const payload = (window.ghostAPI.saveConversation as any).mock.calls[0][0]
     expect(payload.suggestedName).toMatch(/^meeting_notes_\d{4}-\d{2}-\d{2}_\d{2}h\d{2}\.md$/)
-    expect(window.ghostAPI.ollamaChat).not.toHaveBeenCalled()
+    expect(window.ghostAPI.chat).not.toHaveBeenCalled()
   })
 
   it('should still save the chat log as .txt', async () => {
