@@ -10,13 +10,13 @@ import {
 } from '../lib/context'
 
 // After a failed summary request, wait before trying again so a down/busy
-// Ollama isn't hit on every transcript update.
+// the model isn't hit on every transcript update.
 const RETRY_DELAY_MS = 30_000
 
 /**
  * Progressive transcript summary. While the unsummarized transcript fits in
  * ~40% of the prompt budget it is sent verbatim. Past that, the older part is
- * folded into a running summary in the background (via ollamaChat) and only the
+ * folded into a running summary in the background (via chat) and only the
  * recent part stays verbatim. `getContext()` returns what to send right now.
  */
 // `reasoning`: the chat model will reason, so the prompt budget (and the
@@ -54,11 +54,10 @@ export function useTranscriptContext(transcript: string, settings: Settings, isC
     inFlightRef.current = true
     setIsSummarizing(true)
 
-    window.ghostAPI.ollamaChat({
+    window.ghostAPI.chat({
       model: settings.selectedModel,
-      baseUrl: settings.ollamaBaseUrl,
       options: { num_ctx: settings.contextLength },
-      // Background bookkeeping: reasoning would only delay it (and block Ollama)
+      // Background bookkeeping: reasoning would only delay it (and hold the engine)
       think: false,
       messages: [
         {
@@ -84,7 +83,7 @@ export function useTranscriptContext(transcript: string, settings: Settings, isC
       inFlightRef.current = false
       setIsSummarizing(false)
     })
-  }, [transcript, prefix, summary, budget, isConnected, settings.selectedModel, settings.ollamaBaseUrl, settings.contextLength])
+  }, [transcript, prefix, summary, budget, isConnected, settings.selectedModel, settings.contextLength])
 
   const getContext = useCallback((): string => {
     if (!transcript.trim()) return ''

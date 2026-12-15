@@ -1,7 +1,7 @@
 import type { Settings } from '../types'
 import { mergePresets } from './presets'
 import { isTranscriptionLanguage, isWhisperModel } from './whisper'
-import { isLocalOllamaUrl } from './ollama'
+import { isLlamaCppModel } from './llamacpp'
 import { mergeShortcuts } from './shortcuts'
 
 // Body text size in px (macOS: 13 by default, the accessibility sizes go up to ~17)
@@ -34,8 +34,8 @@ export function mergeSettings(defaults: Settings, stored: unknown): Settings {
   if (!('onboardingCompleted' in s)) merged.onboardingCompleted = true
   merged.shortcuts = mergeShortcuts(s.shortcuts)
   if (!merged.presets.some(p => p.id === merged.activePresetId)) merged.activePresetId = defaults.activePresetId
-  // Only a local Ollama is allowed (see lib/ollama.ts)
-  if (!isLocalOllamaUrl(merged.ollamaBaseUrl)) merged.ollamaBaseUrl = defaults.ollamaBaseUrl
+  // Only built-in models run (an Ollama model name from older versions is reset)
+  if (!isLlamaCppModel(merged.selectedModel)) merged.selectedModel = defaults.selectedModel
   if (!isWhisperModel(merged.whisperModel)) merged.whisperModel = defaults.whisperModel
   if (!isTranscriptionLanguage(merged.transcriptionLanguage)) merged.transcriptionLanguage = defaults.transcriptionLanguage
   // The whole UI scales with it: keep it readable and within the layout

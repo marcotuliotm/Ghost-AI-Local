@@ -10,36 +10,29 @@ export interface LlamaCppDownloadProgress {
   total: number
 }
 export interface GhostAPI {
-  // Ollama
-  ollamaChat: (payload: {
+  // Chat with the built-in model (Gemma 4 via llama.cpp, in the app process)
+  chat: (payload: {
     model: string
-    messages: OllamaMessage[]
-    baseUrl: string
-    options?: OllamaOptions
-    // false turns off reasoning on thinking models (qwen3, etc.) for quick
-    // utility calls; ignored by models without thinking support
+    messages: LlmMessage[]
+    options?: LlmOptions
+    // false turns off reasoning for quick utility calls
     think?: boolean
-  }) => Promise<{ success: boolean; message?: OllamaMessage; error?: string }>
+  }) => Promise<{ success: boolean; message?: LlmMessage; error?: string }>
 
   // Chunks arrive through onStreamChunk tagged with `requestId`; the promise
-  // resolves once the stream ends (aborted: stopped with ollamaAbort).
-  ollamaChatStream: (payload: {
+  // resolves once the stream ends (aborted: stopped with chatAbort).
+  chatStream: (payload: {
     requestId: string
     model: string
-    messages: OllamaMessage[]
-    baseUrl: string
-    options?: OllamaOptions
+    messages: LlmMessage[]
+    options?: LlmOptions
     think?: boolean // false turns reasoning off; omitted = model default
   }) => Promise<StreamResult>
 
-  ollamaAbort: (requestId: string) => Promise<{ aborted: boolean }>
+  chatAbort: (requestId: string) => Promise<{ aborted: boolean }>
 
-  // Connection + local chat models (cloud and embedding-only models filtered
-  // out) and local embedding model names, in one call
-  // `models` also lists the downloaded built-in models (llama.cpp/...), and
-  // `connected` is true when Ollama is up or one of them is downloaded;
-  // `ollamaConnected` tells whether Ollama itself answered.
-  ollamaStatus: (baseUrl: string) => Promise<{ connected: boolean; ollamaConnected?: boolean; models: OllamaModel[]; embeddingModels?: string[]; error?: string }>
+  // The downloaded built-in models (llama.cpp/...); `connected` when there is one
+  modelStatus: () => Promise<{ connected: boolean; models: ModelInfo[]; error?: string }>
 
   // Built-in engine (llama.cpp): downloaded GGUFs and downloads in progress
   llamaCppList: () => Promise<{ installed: LlamaCppInstalledModel[]; downloads: LlamaCppDownloadProgress[]; imageSupport?: boolean }>
@@ -69,16 +62,14 @@ export interface GhostAPI {
     import: () => Promise<{ imported: number; failed: number; keyFound?: boolean; error?: string }>
   }
 
-  // Documents: the user's files for local retrieval (stored in userData/documents)
+  // Documents: the user's files for local retrieval (<app data>/documents), keyword search only
   docsList: () => Promise<{ docs: DocumentInfo[] }>
-  // Opens a file picker; embeds with the embedding model when it's installed
-  docsAdd: (opts: { baseUrl: string; embeddingModel: string }) =>
-    Promise<{ added: DocumentInfo[]; errors: { name: string; error: string }[]; canceled?: boolean }>
+  // Opens a file picker; each readable file is chunked and indexed
+  docsAdd: () => Promise<{ added: DocumentInfo[]; errors: { name: string; error: string }[]; canceled?: boolean }>
   docsRemove: (id: string) => Promise<{ docs: DocumentInfo[] }>
   docsSetEnabled: (id: string, enabled: boolean) => Promise<{ docs: DocumentInfo[] }>
-  docsReindex: (opts: { baseUrl: string; embeddingModel: string }) => Promise<{ reindexed: number; error?: string }>
   // Whole documents when they fit `maxTokens`, otherwise the top-ranked excerpts
-  docsSearch: (opts: { query: string; baseUrl: string; embeddingModel: string; k?: number; maxTokens?: number }) => Promise<{ chunks: RetrievedChunk[] }>
+  docsSearch: (opts: { query: string; k?: number; maxTokens?: number }) => Promise<{ chunks: RetrievedChunk[] }>
 
   // Screenshot
   captureScreenshot: () => Promise<string | null>
@@ -204,18 +195,18 @@ export interface StreamResult {
   error?: string
 }
 
-export interface OllamaMessage {
+export interface LlmMessage {
   role: 'system' | 'user' | 'assistant'
   content: string
   images?: string[]
 }
 
-// Subset of Ollama's per-request runtime options that Ghost AI sets.
-export interface OllamaOptions {
-  num_ctx?: number // context window in tokens; Ollama's own default is small (2048-4096)
+// Per-request options for the built-in engine
+export interface LlmOptions {
+  num_ctx?: number // context window in tokens
 }
 
-export interface OllamaModel {
+export interface ModelInfo {
   name: string
   size: number
   digest: string
@@ -251,13 +242,12 @@ export interface Preset {
 }
 
 export interface Settings {
-  ollamaBaseUrl: string
   selectedModel: string
   opacity: number
   fontSize: number
   transcriptionInterval: number
   speakerThreshold: number // cosine-similarity threshold for speaker separation (0.5-0.95)
-  contextLength: number // Ollama num_ctx (tokens) — also the budget for history + transcript
+  contextLength: number // context window (tokens) — also the budget for history + transcript
   whisperModel: string // Hugging Face id, one of WHISPER_MODELS
   transcriptionLanguage: string // 'auto' or a Whisper language name ('english', 'portuguese', ...)
   presets: Preset[] // prompt presets (built-ins first)
@@ -266,7 +256,6 @@ export interface Settings {
   shortcuts: Shortcuts // global shortcuts (Electron accelerators)
   hideFromScreenShare: boolean // content protection: overlay invisible to screen sharing (default true)
   onboardingCompleted: boolean // first-run setup finished or skipped
-  embeddingModel: string // Ollama embedding model for document retrieval (keyword search when not installed)
   saveSessions: boolean // keep transcript + chat + notes in session history (default false)
 }
 

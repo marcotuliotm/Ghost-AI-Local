@@ -4,8 +4,8 @@ The React UI (`src/`) runs in the system WebView; everything else is here:
 
 - **Gemma 4 runs inside the app process** (llama.cpp compiled in, Metal on
   macOS), screenshots included (llama.cpp's multimodal library with the
-  model's vision projector). Ollama still works as an option, through the
-  same model list.
+  model's vision projector). There is no Ollama and no local server: the app
+  opens connections only to download the models the user asks for.
 - **Whisper runs inside the app process** too (whisper.cpp compiled in), and
   the app captures **system audio (ScreenCaptureKit)** and the **microphone**
   itself.
@@ -61,20 +61,19 @@ which Tauri bundles.
 
 | Piece | What |
 |------|------|
-| `src/platform/tauri.ts` | `GhostAPI` over Tauri commands and events. Ollama logic (local-URL check, cloud filter, stream parsing) stays in TypeScript; the built-in engine, audio and files go to Rust |
-| `src/hooks/useNativeAudioGraph.ts` | Capture driven by `nativeAudio` events: segments arrive already transcribed and go through AudioCapture's usual queue (echo filter, Questions, Auto) |
-| `src/platform/tauriDocuments.ts` | Documents (rules in `src/lib/rag.ts`); file IO in Rust |
+| `src/platform/tauri.ts` | `GhostAPI` over Tauri commands and events: chat, audio, sessions, documents and files all go to Rust |
+| `src/hooks/useNativeAudioGraph.ts` | Capture driven by `nativeAudio` events: phrases arrive transcribed and labeled (speaker, question, echo retraction) |
 | `src-tauri/src/sessions.rs` | Session history: sanitizing (no screenshots or reasoning on disk), search with snippets, Markdown export, deleted-this-run ids, Electron import |
 | `src-tauri/src/vault.rs` | Encrypted session files (AES-256-GCM, key created in the Keychain on first use; nothing is saved without it) |
 | `src-tauri/src/speaker.rs` | Speaker embeddings: wavlm-base-plus-sv ONNX run by tract (pure Rust) on a fixed 4 s window (short phrases repeated, long ones centered) |
 | `src-tauri/src/legacy.rs` | Sessions saved by the old Electron app: finding them, Chromium OSCrypt v10 decryption (PBKDF2-SHA1 + AES-128-CBC), the Keychain password, the imported-ids list |
-| `src-tauri/src/docs.rs` | Reading picked documents (PDF text, UTF-8) and the index file |
-| `src-tauri/src/main.rs` | Commands: settings, `local_http` / `local_http_stream` (Ollama), built-in models + `builtin_chat`, `whisper_load`, `audio_start` / `audio_stop`, save dialog, clipboard, window actions |
+| `src-tauri/src/docs.rs` / `documents.rs` | Reading picked documents (PDF text, UTF-8); chunking, the index file and keyword search (BM25) |
+| `src-tauri/src/main.rs` | Commands: settings, built-in models + `builtin_chat`, `whisper_load`, `audio_start` / `audio_stop`, sessions, documents, save dialog, clipboard, window actions |
 | `src-tauri/src/desktop.rs` | Window (visibility, opacity, compact mode, level), global shortcuts, tray, screenshots + the crop window, permissions |
 | `src-tauri/src/macos.rs` | NSWindow calls Tauri has no API for, pointer location, Screen Recording / microphone permission, ScreenCaptureKit screenshot |
 | `src-tauri/src/screen.rs` / `geometry.rs` | Screenshot encoding (downscale, JPEG preview, native-resolution crop); compact bounds and accelerator translation |
 | `src/platform/CropOverlay.tsx` | The crop selection page: the same app page renders it in the window labeled "crop" |
-| `src-tauri/src/http.rs` | HTTP to localhost only (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`), no redirects, no proxy |
+| `src-tauri/src/navigation.rs` | The pages the windows may show (the bundled app only) |
 | `src-tauri/src/engine.rs` / `gemma.rs` | In-process Gemma 4: one thread owns the model, prompt-prefix reuse, sampling, stop, idle unload; prompt format and reasoning parser |
 | `src-tauri/src/models.rs` | Gemma catalog, model folders, resumable huggingface.co downloads |
 | `src-tauri/src/capture.rs` | Microphone (`cpal`) and system audio (ScreenCaptureKit, macOS 13+) → 16 kHz mono per channel |

@@ -9,8 +9,7 @@ const defaultProps = {
   onSummarizePT: vi.fn(),
   isConnected: true,
   settings: {
-    selectedModel: 'gemma4:latest',
-    ollamaBaseUrl: 'http://localhost:11434',
+    selectedModel: 'llama.cpp/gemma-4-E4B-it.Q4_K_M',
     transcriptionInterval: 10,
     contextLength: 8192,
     speakerThreshold: 0.85,

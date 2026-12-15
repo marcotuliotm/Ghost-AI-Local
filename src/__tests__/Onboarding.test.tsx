@@ -3,14 +3,14 @@ import { describe, it, expect, vi } from 'vitest'
 import { Onboarding } from '../components/Onboarding'
 import { makeSettings } from './fixtures'
 
-const models = [{ name: 'gemma4:latest', size: 1, digest: 'a', modified_at: '' }]
+const models = [{ name: 'llama.cpp/gemma-4-E4B-it.Q4_K_M', size: 1, digest: 'a', modified_at: '' }]
 
 const setup = (props: Partial<React.ComponentProps<typeof Onboarding>> = {}) => {
   const onDone = vi.fn()
   const updateSettings = vi.fn()
   const checkConnection = vi.fn().mockResolvedValue(true)
   render(<Onboarding
-    isConnected={true} connectionError={null} models={models} settings={makeSettings()}
+    connectionError={null} models={models} settings={makeSettings()}
     updateSettings={updateSettings} checkConnection={checkConnection} onDone={onDone} {...props}
   />)
   return { onDone, updateSettings, checkConnection }
@@ -23,7 +23,6 @@ describe('Onboarding', () => {
     window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready', model: 'onnx-community/whisper-base' })
     const { onDone } = setup()
     await waitFor(() => expect(isDone('whisper')).toBe(true))
-    expect(isDone('ollama')).toBe(true)
     expect(isDone('model')).toBe(true)
     await waitFor(() => expect(isDone('screen')).toBe(true))
     expect(screen.getByText('All set.')).toBeInTheDocument()
@@ -31,24 +30,17 @@ describe('Onboarding', () => {
     expect(onDone).toHaveBeenCalled()
   })
 
-  it('should explain how to start Ollama and block Finish until it runs', async () => {
-    const { checkConnection } = setup({ isConnected: false, models: [] })
-    expect(screen.getByText('ollama serve')).toBeInTheDocument()
-    expect(screen.getByText('Finish')).toBeDisabled()
-    fireEvent.click(screen.getByText('Check again', { selector: '[data-testid="setup-ollama"] button' }))
-    await waitFor(() => expect(checkConnection).toHaveBeenCalled())
-  })
-
-  it('should show a non-local URL error from the connection check', () => {
-    setup({ isConnected: false, models: [], connectionError: 'Only a local Ollama is allowed' })
-    expect(screen.getByText('Only a local Ollama is allowed')).toBeInTheDocument()
-  })
-
-  it('should suggest a pull command (copyable) when no model is installed', async () => {
+  it('should offer the built-in models and block Finish until one is downloaded', async () => {
     setup({ models: [] })
-    expect(screen.getByText('ollama pull gemma3:4b')).toBeInTheDocument()
-    fireEvent.click(within(screen.getByTestId('setup-model')).getByTitle('Copy command'))
-    await waitFor(() => expect(window.ghostAPI.copyText).toHaveBeenCalledWith('ollama pull gemma3:4b'))
+    expect(screen.getByText(/Download one \(from huggingface.co\)/)).toBeInTheDocument()
+    expect(isDone('model')).toBe(false)
+    expect(screen.getByText('Finish')).toBeDisabled()
+    expect(screen.queryByText(/ollama/i)).toBeNull()
+  })
+
+  it('should show a model error from the status check', () => {
+    setup({ models: [], connectionError: 'Could not list the models' })
+    expect(screen.getByText('Could not list the models')).toBeInTheDocument()
   })
 
   it('should request the microphone, or open System Settings when denied', async () => {

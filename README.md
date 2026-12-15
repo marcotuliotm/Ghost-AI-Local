@@ -12,19 +12,18 @@ A local, anonymous AI assistant that runs entirely on your Mac. Real-time sugges
 
 ## What it does
 
-Ghost AI is a floating overlay that stays on top of your screen and helps during meetings, calls, interviews or any conversation. It captures audio, transcribes it locally with Whisper and answers with a local model — Gemma 4 running inside the app, or any model in a local Ollama — without sending a byte to external servers.
+Ghost AI is a floating overlay that stays on top of your screen and helps during meetings, calls, interviews or any conversation. It captures audio, transcribes it locally with Whisper and answers with Gemma 4 running inside the app, without sending a byte to external servers.
 
 ### Key features
 
 - **100% local and anonymous** — no telemetry, analytics or accounts. The only downloads are model files from huggingface.co, when you ask for them.
-- **Built-in Gemma 4** — llama.cpp is compiled into the app (Metal on Apple silicon). Download a model in Settings and chat; no Ollama needed. It reads screenshots too.
-- **Ollama, optional** — any local Ollama model shows up in the same model list. Only local URLs are accepted, and cloud models are refused.
+- **Built-in Gemma 4** — llama.cpp is compiled into the app (Metal on Apple silicon). Download a model in Settings and chat; nothing else to install. It reads screenshots too.
 - **Live transcription** — microphone, system audio (meetings, calls, videos) or both, transcribed by whisper.cpp in the app.
 - **Speaker separation** — your mic is "You"; the other side is split by voice into A / B / C (local speaker model). Click a label to rename it.
 - **Suggestions** — Suggest reply, Auto (sends new text on a timer) and Questions (answers as soon as the other side asks something).
 - **Meeting notes** — summary, decisions, action items with owners and open questions, saved as Markdown.
 - **Screenshots** — full screen or a cropped region, analyzed by the model.
-- **Documents** — add PDFs, text or Markdown (a CV, a job description, an agenda) and answers use them.
+- **Documents** — add PDFs, text or Markdown (a CV, a job description, an agenda) and answers use them (keyword search, in the app).
 - **Session history (opt-in)** — encrypted on disk, searchable, exportable as Markdown.
 - **Prompt presets** — General, Technical interview, Sales call, Lecture/Class, or your own.
 - **Overlay** — always on top (also over full-screen apps), hidden from screen sharing by default, compact mode, configurable global shortcuts.
@@ -36,7 +35,6 @@ Ghost AI is a floating overlay that stays on top of your screen and helps during
 - **macOS 13+** (system audio uses ScreenCaptureKit). Screenshots need **macOS 14+**.
 - Apple silicon recommended: the built-in engine uses Metal.
 - Memory: ~4–5 GB free for Gemma 4 E2B, more for E4B / 12B.
-- **Ollama** is optional — only to use its models, or for semantic search in documents (`nomic-embed-text`; keyword search without it).
 
 ---
 
@@ -83,7 +81,6 @@ With `npm run dev` the Microphone and Screen Recording permissions are asked for
 ### Models
 
 - **Built-in:** Settings > **Built-in engine (llama.cpp)** > **Download** a Gemma 4 model (E2B is the lightest, E4B recommended with 16 GB of memory), then **Use**. Its image support downloads with it (or later with **Add image support**).
-- **Ollama:** `ollama pull gemma4` (or any model) with Ollama running; it appears in the model list in the title bar.
 
 Whisper models (tiny ~78 MB, base ~148 MB, small ~488 MB) and the speaker model (~400 MB) download from huggingface.co on first use.
 
@@ -125,7 +122,7 @@ Voice activity detection → phrases
     ▼
 Transcript (You: … / A: …) + documents + chat
     ▼
-Gemma 4 (llama.cpp, in the app)  or  Ollama (localhost)
+Gemma 4 (llama.cpp, in the app)
 ```
 
 The UI is React + TypeScript in the system WebView; the backend is Rust (Tauri 2). llama.cpp and whisper.cpp are compiled into the app against one ggml, sharing one Metal backend. See [`src-tauri/README.md`](src-tauri/README.md) for the internals.
@@ -134,7 +131,7 @@ The UI is React + TypeScript in the system WebView; the backend is Rust (Tauri 2
 
 ## Troubleshooting
 
-**"Ollama not detected"** — only matters if you use Ollama models. Run `ollama serve` and check the URL in Settings (default `http://localhost:11434`).
+**"No model downloaded yet"** — Settings > Built-in engine > **Download** a Gemma 4 model, then **Use**.
 
 **No system audio** — enable Ghost AI (or your terminal, in development) under **Screen Recording**, then quit and reopen the app.
 
@@ -149,8 +146,8 @@ The UI is React + TypeScript in the system WebView; the backend is Rust (Tauri 2
 ## Privacy
 
 - Inference (chat, transcription, speaker model, screenshots) runs on your Mac.
-- Network: only `localhost` (Ollama) and huggingface.co for model downloads you start.
-- The UI can't reach the network (Content-Security-Policy); HTTP from the app goes only to localhost.
+- Network: only huggingface.co, for model downloads you start. Nothing else, not even localhost.
+- The UI can't reach the network (Content-Security-Policy), and the app runs no local server.
 - Nothing is saved unless you turn on **Save sessions**; sessions are encrypted (AES-256-GCM, key in the Keychain) and never include screenshots.
 - No telemetry, analytics, cookies, accounts or cloud sync.
 

@@ -11,8 +11,8 @@ interface SessionHistoryInput {
   transcript: string // formatted with speaker names
   model: string
   preset: string
-  // Set while Ollama is reachable: the session is then titled by the model
-  ollama?: { baseUrl: string; contextLength: number } | null
+  // Set while a model is available: the session is then titled by it
+  llm?: { contextLength: number } | null
 }
 
 // The generated title of a session and how much text it had when last asked
@@ -37,10 +37,10 @@ interface Baseline {
  * only what comes after. Nothing is written while saving is off.
  *
  * Titles: the first question (or transcript words) at first; once the session
- * has some text, Ollama writes a title about the conversation, renewed each
+ * has some text, the model writes a title about the conversation, renewed each
  * time the text doubles. The session is saved again when a title arrives.
  */
-export function useSessionHistory({ enabled, messages, transcript, model, preset, ollama }: SessionHistoryInput) {
+export function useSessionHistory({ enabled, messages, transcript, model, preset, llm }: SessionHistoryInput) {
   const sessionRef = useRef<{ id: string; startedAt: number } | null>(null)
   const baselineRef = useRef<Baseline | null>(null)
   // What the current session's last successful save held (on screen, unfiltered)
@@ -51,8 +51,8 @@ export function useSessionHistory({ enabled, messages, transcript, model, preset
   const latestRef = useRef<{ session: Session; snapshot: Baseline } | null>(null)
   const enabledRef = useRef(enabled)
   enabledRef.current = enabled
-  const ollamaRef = useRef(ollama)
-  ollamaRef.current = ollama
+  const llmRef = useRef(llm)
+  llmRef.current = llm
 
   const persist = (session: Session, snapshot: Baseline) => {
     window.ghostAPI.sessionsSave(session).then(result => {
@@ -73,10 +73,10 @@ export function useSessionHistory({ enabled, messages, transcript, model, preset
   }
 
   const requestTitle = (entry: TitleState, source: string) => {
-    const conn = ollamaRef.current
+    const conn = llmRef.current
     if (!conn) return
     entry.pending = true
-    suggestSessionTitle({ model, baseUrl: conn.baseUrl, contextLength: conn.contextLength }, source).then(title => {
+    suggestSessionTitle({ model, contextLength: conn.contextLength }, source).then(title => {
       entry.pending = false
       if (!title || titleRef.current !== entry) return
       entry.title = title
@@ -134,7 +134,7 @@ export function useSessionHistory({ enabled, messages, transcript, model, preset
       latestRef.current = { session, snapshot }
       persist(session, snapshot)
       const size = sessionContentSize(sessionMessages, keptTranscript)
-      if (ollamaRef.current && !titleState.pending && shouldRetitle(size, titleState.attemptSize)) {
+      if (llmRef.current && !titleState.pending && shouldRetitle(size, titleState.attemptSize)) {
         titleState.attemptSize = size // a failed attempt waits for more text too
         requestTitle(titleState, titleSource(sessionMessages, keptTranscript))
       }

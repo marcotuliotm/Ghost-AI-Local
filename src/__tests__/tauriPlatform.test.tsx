@@ -36,7 +36,7 @@ describe('Tauri ghostAPI: desktop features', () => {
 
   it('sends screenshots to the built-in engine with the message', async () => {
     invoke.mockResolvedValue({ success: true, content: 'A chart' })
-    const res = await tauriGhostAPI.ollamaChat({
+    const res = await tauriGhostAPI.chat({
       model: 'llama.cpp/gemma-4-E2B-it.Q4_K_M',
       baseUrl: 'http://localhost:11434',
       messages: [{ role: 'user', content: 'What is this?', images: ['AAAA'] }, { role: 'assistant', content: 'Hi' }],
@@ -46,6 +46,37 @@ describe('Tauri ghostAPI: desktop features', () => {
     expect(cmd).toBe('builtin_chat')
     expect(args.fileName).toBe('gemma-4-E2B-it.Q4_K_M.gguf')
     expect(args.messages).toEqual([{ role: 'user', content: 'What is this?', images: ['AAAA'] }, { role: 'assistant', content: 'Hi' }])
+  })
+
+  it('streams chat from the built-in engine only and refuses other model names', async () => {
+    invoke.mockResolvedValue({ success: true, content: 'Hi' })
+    const res = await tauriGhostAPI.chatStream({ requestId: 'r1', model: 'llama.cpp/gemma-4-E4B-it.Q4_K_M', messages: [{ role: 'user', content: 'Hello' }], options: { num_ctx: 8192 } })
+    expect(res.success).toBe(true)
+    expect(invoke).toHaveBeenCalledWith('builtin_chat', expect.objectContaining({ requestId: 'r1', fileName: 'gemma-4-E4B-it.Q4_K_M.gguf', numCtx: 8192, stream: true }))
+
+    invoke.mockClear()
+    const refused = await tauriGhostAPI.chatStream({ requestId: 'r2', model: 'qwen3.5:latest', messages: [] })
+    expect(refused).toEqual({ success: false, error: 'Unknown built-in model' })
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('lists only the downloaded built-in models', async () => {
+    invoke.mockResolvedValue({ installed: [{ fileName: 'gemma-4-E2B-it.Q4_K_M.gguf', size: 5, modifiedAt: '' }], downloads: [] })
+    const status = await tauriGhostAPI.modelStatus()
+    expect(status.connected).toBe(true)
+    expect(status.models.map(m => m.name)).toEqual(['llama.cpp/gemma-4-E2B-it.Q4_K_M'])
+    invoke.mockResolvedValue({ installed: [], downloads: [] })
+    expect(await tauriGhostAPI.modelStatus()).toEqual({ connected: false, models: [] })
+  })
+
+  it('leaves documents to Rust', async () => {
+    invoke.mockResolvedValue({ chunks: [] })
+    await tauriGhostAPI.docsSearch({ query: 'rust', k: 4, maxTokens: 900 })
+    expect(invoke).toHaveBeenCalledWith('docs_search', { query: 'rust', k: 4, maxTokens: 900 })
+    await tauriGhostAPI.docsAdd()
+    expect(invoke).toHaveBeenLastCalledWith('docs_add')
+    await tauriGhostAPI.docsSetEnabled('d1', false)
+    expect(invoke).toHaveBeenLastCalledWith('docs_set_enabled', { id: 'd1', enabled: false })
   })
 
   it('maps window calls to Rust commands', () => {

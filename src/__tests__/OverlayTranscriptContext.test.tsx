@@ -17,8 +17,7 @@ vi.mock('../components/AudioCapture', () => ({
 }))
 
 const settings: Settings = makeSettings({
-  ollamaBaseUrl: 'http://localhost:11434',
-  selectedModel: 'gemma4:latest',
+  selectedModel: 'llama.cpp/gemma-4-E4B-it.Q4_K_M',
   systemPrompt: 'You are Ghost AI.',
   suggestReplyPrompt: 'They said: {{transcript}}',
   opacity: 0.9,

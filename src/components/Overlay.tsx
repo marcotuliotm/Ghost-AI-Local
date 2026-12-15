@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, type RefObject } from 'react'
-import type { ChatMessage, OllamaModel, Settings } from '../types'
+import type { ChatMessage, ModelInfo, Settings } from '../types'
 import { ChatInput } from './ChatInput'
 import { MessageBubble } from './MessageBubble'
 import { AudioCapture } from './AudioCapture'
@@ -7,7 +7,7 @@ import { useTranscriptContext } from '../hooks/useTranscriptContext'
 import { useSessionHistory } from '../hooks/useSessionHistory'
 import type { SendMessageOptions } from '../hooks/useGhostAI'
 import { usageRatio, type ContextUsage } from '../lib/context'
-import { isReasoningActive } from '../lib/ollama'
+import { isReasoningActive } from '../lib/llamacpp'
 import { fillSuggestReplyPrompt, getActivePreset } from '../lib/presets'
 import { buildMeetingNotesRequest, normalizeNotesMarkdown, notesDocument, notesLanguage } from '../lib/notes'
 import { fileStamp, suggestFilename } from '../lib/filename'
@@ -30,7 +30,7 @@ interface OverlayProps {
   messages: ChatMessage[]
   isStreaming: boolean
   isConnected: boolean
-  models: OllamaModel[]
+  models: ModelInfo[]
   settings: Settings
   settingsLoaded?: boolean
   connectionError?: string | null
@@ -99,7 +99,7 @@ export function Overlay({
     transcript: currentTranscript,
     model: settings.selectedModel,
     preset: activePreset.name,
-    ollama: isConnected ? { baseUrl: settings.ollamaBaseUrl, contextLength: settings.contextLength } : null,
+    llm: isConnected ? { contextLength: settings.contextLength } : null,
   })
   // Labels for the configured global shortcuts ("Cmd+Shift+S")
   const isMac = isMacPlatform()
@@ -153,7 +153,7 @@ export function Overlay({
 
       const fullContent = `Ghost AI - Conversation Log\nDate: ${now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })} ${timeStr}\nModel: ${settings.selectedModel}\n\n${'='.repeat(50)}\n\n${chatText}`
 
-      // Ask Ollama to generate a short filename from the conversation
+      // Ask the model for a short filename from the conversation
       let suggestedName = `conversation_${dateStr}_${timeStr}`
       if (isConnected) {
         const summary = messages
@@ -441,11 +441,7 @@ export function Overlay({
                   {connectionError ? (
                     connectionError
                   ) : (
-                    <>
-                      Ollama not detected. Start Ollama first.
-                      <br />
-                      <code className="text-subhead opacity-80">ollama serve</code>
-                    </>
+                    'No model downloaded yet. Download Gemma 4 in Settings > Built-in engine.'
                   )}
                 </div>
               )}

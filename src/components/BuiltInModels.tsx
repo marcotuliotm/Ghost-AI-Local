@@ -23,7 +23,7 @@ const BUTTON_CLASS = 'px-2 py-0.5 rounded-full text-callout bg-ghost-fill text-g
 
 /**
  * Gemma 4 models for the built-in engine (llama.cpp, compiled into the app): download
- * from huggingface.co, cancel/resume, use, delete. No Ollama needed.
+ * from huggingface.co, cancel/resume, use, delete.
  */
 export function BuiltInModels({ selectedModel, onUse, onChange, compact }: BuiltInModelsProps) {
   const { installed, downloads, errors, imageSupport, download, cancel, remove } = useLlamaCpp(onChange)
@@ -103,10 +103,10 @@ export function BuiltInModels({ selectedModel, onUse, onChange, compact }: Built
       ))}
       {!compact && (
         <p className="text-subhead text-ghost-text-muted opacity-60">
-          Runs with llama.cpp on this Mac — no Ollama needed. Models download once from huggingface.co (a canceled download resumes).{' '}
+          Runs with llama.cpp on this Mac — nothing leaves it. Models download once from huggingface.co (a canceled download resumes).{' '}
           {imageSupport
             ? 'Image support (to read screenshots) downloads with each model.'
-            : 'Text only: screenshots need a vision model in Ollama.'}
+            : 'Text only: screenshots need image support (Add image support).'}
         </p>
       )}
     </div>

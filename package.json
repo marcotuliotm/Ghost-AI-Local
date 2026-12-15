@@ -1,7 +1,7 @@
 {
   "name": "ghost-ai",
   "version": "1.0.0",
-  "description": "Anonymous local AI assistant for macOS: real-time suggestions with Gemma 4 (built in) or Ollama",
+  "description": "Anonymous local AI assistant for macOS: real-time suggestions with Gemma 4, built in",
   "scripts": {
     "dev": "tauri dev",
     "build": "tsc && vite build",
@@ -39,7 +39,7 @@
   },
   "keywords": [
     "ai",
-    "ollama",
+    "llama.cpp",
     "local-ai",
     "assistant",
     "privacy",

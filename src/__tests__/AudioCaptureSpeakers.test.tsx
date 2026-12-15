@@ -8,8 +8,7 @@ import { nativeAudio, segment } from './fixtures'
 // UI does with those labels, and what it tells Rust.
 
 const settings = {
-  selectedModel: 'gemma4:latest',
-  ollamaBaseUrl: 'http://localhost:11434',
+  selectedModel: 'llama.cpp/gemma-4-E4B-it.Q4_K_M',
   transcriptionInterval: 10,
   speakerThreshold: 0.85,
 }

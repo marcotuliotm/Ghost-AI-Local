@@ -12,13 +12,13 @@ describe('mergeSettings', () => {
 
   it('should keep stored values over the defaults', () => {
     const merged = mergeSettings(DEFAULT_SETTINGS, {
-      selectedModel: 'llama3:8b',
+      selectedModel: 'llama.cpp/gemma-4-E2B-it.Q4_K_M',
       opacity: 0.6,
       contextLength: 16384,
       whisperModel: 'onnx-community/whisper-small',
       transcriptionLanguage: 'portuguese',
     })
-    expect(merged.selectedModel).toBe('llama3:8b')
+    expect(merged.selectedModel).toBe('llama.cpp/gemma-4-E2B-it.Q4_K_M')
     expect(merged.opacity).toBe(0.6)
     expect(merged.contextLength).toBe(16384)
     expect(merged.whisperModel).toBe('onnx-community/whisper-small')
@@ -27,7 +27,7 @@ describe('mergeSettings', () => {
 
   it('should give fields missing from older saves their defaults', () => {
     // Saved before contextLength / Whisper / presets existed
-    const merged = mergeSettings(DEFAULT_SETTINGS, { selectedModel: 'llama3:8b', fontSize: 14 })
+    const merged = mergeSettings(DEFAULT_SETTINGS, { selectedModel: 'llama.cpp/gemma-4-E2B-it.Q4_K_M', fontSize: 14 })
     expect(merged.contextLength).toBe(8192)
     expect(merged.whisperModel).toBe('onnx-community/whisper-base')
     expect(merged.transcriptionLanguage).toBe(DEFAULT_SETTINGS.transcriptionLanguage)
@@ -41,7 +41,7 @@ describe('mergeSettings', () => {
     expect(merged.opacity).toBe(0.9)
     expect(merged.contextLength).toBe(8192)
     expect(merged.fontSize).toBe(13)
-    expect(merged.selectedModel).toBe('gemma4:latest')
+    expect(merged.selectedModel).toBe('llama.cpp/gemma-4-E4B-it.Q4_K_M')
   })
 
   it('should drop unknown and legacy keys', () => {
@@ -76,9 +76,11 @@ describe('mergeSettings', () => {
     expect(DEFAULT_SETTINGS.presets[0].name).toBe('General')
   })
 
-  it('should replace a stored non-local Ollama URL with the default', () => {
-    expect(mergeSettings(DEFAULT_SETTINGS, { ollamaBaseUrl: 'http://10.0.0.2:11434' }).ollamaBaseUrl).toBe('http://localhost:11434')
-    expect(mergeSettings(DEFAULT_SETTINGS, { ollamaBaseUrl: 'http://127.0.0.1:9000' }).ollamaBaseUrl).toBe('http://127.0.0.1:9000')
+  it('should drop the Ollama settings and reset an Ollama model to the built-in default', () => {
+    const merged = mergeSettings(DEFAULT_SETTINGS, { ollamaBaseUrl: 'http://localhost:11434', embeddingModel: 'nomic-embed-text', selectedModel: 'qwen3.5:latest' })
+    expect(merged).not.toHaveProperty('ollamaBaseUrl')
+    expect(merged).not.toHaveProperty('embeddingModel')
+    expect(merged.selectedModel).toBe('llama.cpp/gemma-4-E4B-it.Q4_K_M')
   })
 
   it('should default reasoning to on and keep a stored choice', () => {
@@ -103,7 +105,7 @@ describe('mergeSettings', () => {
   it('should show the first-run setup only to new users', () => {
     expect(mergeSettings(DEFAULT_SETTINGS, null).onboardingCompleted).toBe(false)
     // Saved before the setup existed → an existing user
-    expect(mergeSettings(DEFAULT_SETTINGS, { selectedModel: 'llama3:8b' }).onboardingCompleted).toBe(true)
+    expect(mergeSettings(DEFAULT_SETTINGS, { selectedModel: 'llama.cpp/gemma-4-E2B-it.Q4_K_M' }).onboardingCompleted).toBe(true)
     expect(mergeSettings(DEFAULT_SETTINGS, { onboardingCompleted: false }).onboardingCompleted).toBe(false)
   })
 

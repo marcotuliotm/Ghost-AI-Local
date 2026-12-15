@@ -61,7 +61,7 @@ export function mergeTarget(segments: TranscriptSegment[], names: SpeakerNames, 
   return labels.find(l => displaySpeaker(l, names).toLowerCase() === wanted || l.toLowerCase() === wanted) ?? null
 }
 
-// Format labeled segments into text for Ollama / save / context. Labels give
+// Format labeled segments into text for the model / save / context. Labels give
 // the LLM useful turn-taking context ("You: ... / Maria: ...").
 export function formatSegments(segments: TranscriptSegment[], names: SpeakerNames = {}): string {
   return segments

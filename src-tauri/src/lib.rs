@@ -1,10 +1,11 @@
 pub mod capture;
 pub mod diarize;
 pub mod docs;
+pub mod documents;
 pub mod engine;
 pub mod gemma;
 pub mod geometry;
-pub mod http;
+pub mod navigation;
 pub mod legacy;
 pub mod listen;
 #[cfg(target_os = "macos")]

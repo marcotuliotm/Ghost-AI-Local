@@ -1,8 +1,8 @@
-import type { OllamaMessage } from '../types'
+import type { LlmMessage } from '../types'
 
-// Context-window management for Ollama requests.
+// Context-window management for chat requests.
 //
-// Everything here is a pure function so it can be unit-tested without Ollama.
+// Everything here is a pure function so it can be unit-tested without the model.
 // Token counts are estimates: we don't ship a tokenizer, and ~4 chars/token is
 // a conservative average for English with Llama/Gemma-style tokenizers. The
 // budget leaves headroom for that error plus the model's reply.
@@ -39,13 +39,13 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / CHARS_PER_TOKEN)
 }
 
-export function estimateMessageTokens(msg: OllamaMessage): number {
+export function estimateMessageTokens(msg: LlmMessage): number {
   return MESSAGE_OVERHEAD_TOKENS + estimateTokens(msg.content) + (msg.images?.length ?? 0) * IMAGE_TOKENS
 }
 
 // Room kept for the reply. A thinking model writes its reasoning into the same
 // window before answering — qwen3.5 measured ~3,200 reasoning tokens for a
-// transcript summary — and with KV-cache shifting unavailable Ollama stops at
+// transcript summary — and generation stops at
 // num_ctx: an over-full prompt then leaves an empty answer. So reasoning gets
 // up to half the window (max 4096); otherwise a quarter (max 2048).
 export const REPLY_RESERVE = 2048
@@ -63,11 +63,11 @@ export function promptBudget(contextLength: number, reasoning = false): number {
  * Keep the newest messages that fit in `budgetTokens`. Messages are dropped
  * whole, oldest first, so the history never starts mid-message. The last
  * message (the one being sent) is always kept even if it alone is over budget —
- * Ollama will truncate it, which beats sending nothing.
+ * the engine will truncate it, which beats sending nothing.
  */
-export function fitHistoryToBudget(messages: OllamaMessage[], budgetTokens: number): OllamaMessage[] {
+export function fitHistoryToBudget(messages: LlmMessage[], budgetTokens: number): LlmMessage[] {
   if (messages.length === 0) return []
-  const kept: OllamaMessage[] = []
+  const kept: LlmMessage[] = []
   let used = 0
   for (let i = messages.length - 1; i >= 0; i--) {
     const cost = estimateMessageTokens(messages[i])
@@ -117,7 +117,7 @@ export function transcriptTail(text: string, maxTokens: number): string {
  * Decide whether the unsummarized part of the transcript (from `summarizedLen`
  * on) has outgrown its share of the budget. Returns the end index of the chunk
  * to fold into the summary, or null when nothing needs compacting. A single pass
- * folds at most `maxChunkTokens`, so a long backlog (e.g. Ollama was busy) is
+ * folds at most `maxChunkTokens`, so a long backlog (e.g. the model was busy) is
  * worked off over several passes instead of one request that overflows num_ctx.
  */
 export function planCompaction(
@@ -143,7 +143,7 @@ export function planCompaction(
 /**
  * The transcript context sent with a request: the running summary of older
  * speech plus the recent part verbatim. If summarization is lagging behind (or
- * Ollama failed), the verbatim part is still capped so the request fits.
+ * the model failed), the verbatim part is still capped so the request fits.
  */
 export function composeTranscriptContext(summary: string, recent: string, maxTokens: number): string {
   const parts: string[] = []
@@ -163,7 +163,7 @@ export function composeTranscriptContext(summary: string, recent: string, maxTok
 // Wrap the transcript context as a system message. Speaker labels come from
 // AudioCapture: "You" is the user's mic; A/B/C/Other (or names the user gave
 // them) are the other side.
-export function transcriptSystemMessage(context: string): OllamaMessage | null {
+export function transcriptSystemMessage(context: string): LlmMessage | null {
   if (!context.trim()) return null
   return {
     role: 'system',

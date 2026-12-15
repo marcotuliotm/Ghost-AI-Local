@@ -5,8 +5,7 @@ import type { ChatMessage, Settings } from '../types'
 import { makeSettings } from './fixtures'
 
 const defaultSettings: Settings = makeSettings({
-  ollamaBaseUrl: 'http://localhost:11434',
-  selectedModel: 'gemma4:latest',
+  selectedModel: 'llama.cpp/gemma-4-E4B-it.Q4_K_M',
   systemPrompt: 'You are Ghost AI.',
   suggestReplyPrompt: 'The other person said: "{{transcript}}"\n\nSuggest a natural response.',
   opacity: 0.9,
@@ -51,7 +50,7 @@ describe('Overlay', () => {
 
     it('should show model name when connected', () => {
       render(<Overlay {...defaultProps} isConnected={true} />)
-      expect(screen.getByText('gemma4:latest')).toBeInTheDocument()
+      expect(screen.getByText('Gemma 4 E4B (built-in)')).toBeInTheDocument()
     })
 
     it('should show welcome message when no messages', () => {
@@ -59,9 +58,9 @@ describe('Overlay', () => {
       expect(screen.getByText(/Local Anonymous Assistant/)).toBeInTheDocument()
     })
 
-    it('should show Ollama warning when disconnected', () => {
+    it('should say how to get a model when none is downloaded', () => {
       render(<Overlay {...defaultProps} isConnected={false} />)
-      expect(screen.getByText(/Ollama not detected/)).toBeInTheDocument()
+      expect(screen.getByText(/No model downloaded yet/)).toBeInTheDocument()
     })
 
     it('should show shortcuts in welcome screen', () => {
@@ -201,7 +200,7 @@ describe('Overlay', () => {
 
   describe('model switcher', () => {
     const models = [
-      { name: 'gemma4:latest', size: 1000, digest: 'a', modified_at: '', details: {} as never },
+      { name: 'llama.cpp/gemma-4-E4B-it.Q4_K_M', size: 1000, digest: 'a', modified_at: '', details: {} as never },
       { name: 'llama3.2:latest', size: 2000, digest: 'b', modified_at: '', details: {} as never },
     ]
 
@@ -308,10 +307,10 @@ describe('Overlay', () => {
   })
 
   describe('connection and streaming', () => {
-    it('should explain why Ollama is unavailable', () => {
-      render(<Overlay {...defaultProps} isConnected={false} connectionError="Only a local Ollama is allowed" />)
-      expect(screen.getByText('Only a local Ollama is allowed')).toBeInTheDocument()
-      expect(screen.queryByText(/Ollama not detected/)).toBeNull()
+    it('should explain why the model is unavailable', () => {
+      render(<Overlay {...defaultProps} isConnected={false} connectionError="Could not list the models" />)
+      expect(screen.getByText('Could not list the models')).toBeInTheDocument()
+      expect(screen.queryByText(/No model downloaded yet/)).toBeNull()
     })
 
     it('should wire the Stop button to stopGeneration', () => {

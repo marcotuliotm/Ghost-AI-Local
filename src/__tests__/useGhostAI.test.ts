@@ -11,8 +11,8 @@ describe('useGhostAI', () => {
   describe('initialization', () => {
     it('should return default settings', async () => {
       const { result } = renderHook(() => useGhostAI())
-      expect(result.current.settings.ollamaBaseUrl).toBe('http://localhost:11434')
-      expect(result.current.settings.selectedModel).toBe('gemma4:latest')
+      expect(result.current.settings).not.toHaveProperty('ollamaBaseUrl')
+      expect(result.current.settings.selectedModel).toBe('llama.cpp/gemma-4-E4B-it.Q4_K_M')
       expect(result.current.settings.opacity).toBe(0.9)
       expect(result.current.settings.transcriptionInterval).toBe(10)
       expect(getActivePreset(result.current.settings).suggestReplyPrompt).toContain('{{transcript}}')
@@ -32,7 +32,7 @@ describe('useGhostAI', () => {
     it('should check connection on mount', async () => {
       renderHook(() => useGhostAI())
       await waitFor(() => {
-        expect(window.ghostAPI.ollamaStatus).toHaveBeenCalledWith('http://localhost:11434')
+        expect(window.ghostAPI.modelStatus).toHaveBeenCalled()
       })
     })
 
@@ -43,15 +43,15 @@ describe('useGhostAI', () => {
   })
 
   describe('checkConnection', () => {
-    it('should set isConnected to true when Ollama responds', async () => {
+    it('should set isConnected to true when a model is downloaded', async () => {
       const { result } = renderHook(() => useGhostAI())
       await waitFor(() => {
         expect(result.current.isConnected).toBe(true)
       })
     })
 
-    it('should set isConnected to false when Ollama is down', async () => {
-      window.ghostAPI.ollamaStatus = vi.fn().mockResolvedValue({ connected: false, models: [] })
+    it('should set isConnected to false without a model', async () => {
+      window.ghostAPI.modelStatus = vi.fn().mockResolvedValue({ connected: false, models: [] })
       const { result } = renderHook(() => useGhostAI())
       await waitFor(() => {
         expect(result.current.isConnected).toBe(false)
@@ -62,27 +62,27 @@ describe('useGhostAI', () => {
   describe('fetchModels', () => {
     it('should populate models list', async () => {
       const mockModels = [
-        { name: 'gemma4:latest', size: 8000000000, digest: 'abc', modified_at: '2024-01-01' },
-        { name: 'llama3:8b', size: 4000000000, digest: 'def', modified_at: '2024-01-02' },
+        { name: 'llama.cpp/gemma-4-E4B-it.Q4_K_M', size: 8000000000, digest: 'abc', modified_at: '2024-01-01' },
+        { name: 'llama.cpp/gemma-4-E2B-it.Q4_K_M', size: 4000000000, digest: 'def', modified_at: '2024-01-02' },
       ]
-      window.ghostAPI.ollamaStatus = vi.fn().mockResolvedValue({ connected: true, models: mockModels })
+      window.ghostAPI.modelStatus = vi.fn().mockResolvedValue({ connected: true, models: mockModels })
 
       const { result } = renderHook(() => useGhostAI())
       await waitFor(() => {
         expect(result.current.models.length).toBe(2)
-        expect(result.current.models[0].name).toBe('gemma4:latest')
+        expect(result.current.models[0].name).toBe('llama.cpp/gemma-4-E4B-it.Q4_K_M')
       })
     })
 
     it('should auto-select first model if current is not available', async () => {
       const mockModels = [
-        { name: 'llama3:8b', size: 4000000000, digest: 'def', modified_at: '2024-01-02' },
+        { name: 'llama.cpp/gemma-4-E2B-it.Q4_K_M', size: 4000000000, digest: 'def', modified_at: '2024-01-02' },
       ]
-      window.ghostAPI.ollamaStatus = vi.fn().mockResolvedValue({ connected: true, models: mockModels })
+      window.ghostAPI.modelStatus = vi.fn().mockResolvedValue({ connected: true, models: mockModels })
 
       const { result } = renderHook(() => useGhostAI())
       await waitFor(() => {
-        expect(result.current.settings.selectedModel).toBe('llama3:8b')
+        expect(result.current.settings.selectedModel).toBe('llama.cpp/gemma-4-E2B-it.Q4_K_M')
       })
     })
   })
@@ -103,7 +103,7 @@ describe('useGhostAI', () => {
       expect(result.current.messages[1].role).toBe('assistant')
     })
 
-    it('should call ollamaChatStream with correct payload', async () => {
+    it('should call chatStream with correct payload', async () => {
       const { result } = renderHook(() => useGhostAI())
 
       await waitFor(() => expect(result.current.isConnected).toBe(true))
@@ -112,10 +112,9 @@ describe('useGhostAI', () => {
         await result.current.sendMessage('Hello')
       })
 
-      expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalledWith(
+      expect(window.ghostAPI.chatStream).toHaveBeenCalledWith(
         expect.objectContaining({
-          model: 'gemma4:latest',
-          baseUrl: 'http://localhost:11434',
+          model: 'llama.cpp/gemma-4-E4B-it.Q4_K_M',
           messages: expect.arrayContaining([
             expect.objectContaining({ role: 'system' }),
             expect.objectContaining({ role: 'user', content: 'Hello' }),
@@ -138,7 +137,7 @@ describe('useGhostAI', () => {
       expect(result.current.messages[0].screenshot).toBe('data:image/png;base64,abc')
     })
 
-    it('should include images array in Ollama payload when screenshot is attached', async () => {
+    it('should include images array in the chat payload when screenshot is attached', async () => {
       const { result } = renderHook(() => useGhostAI())
 
       await waitFor(() => expect(result.current.isConnected).toBe(true))
@@ -147,7 +146,7 @@ describe('useGhostAI', () => {
         await result.current.sendMessage('Analyze this', 'data:image/png;base64,abc123')
       })
 
-      const mock = window.ghostAPI.ollamaChatStream as ReturnType<typeof vi.fn>
+      const mock = window.ghostAPI.chatStream as ReturnType<typeof vi.fn>
       const payload = mock.mock.calls.at(-1)?.[0]
       const userMessage = payload.messages.find((m: any) => m.role === 'user')
 
@@ -156,7 +155,7 @@ describe('useGhostAI', () => {
       expect(userMessage.images).toEqual(['abc123'])
     })
 
-    it('should strip data:image prefix from base64 before sending to Ollama', async () => {
+    it('should strip data:image prefix from base64 before sending to the model', async () => {
       const { result } = renderHook(() => useGhostAI())
 
       await waitFor(() => expect(result.current.isConnected).toBe(true))
@@ -165,7 +164,7 @@ describe('useGhostAI', () => {
         await result.current.sendMessage('Describe', 'data:image/jpeg;base64,/9j/4AAQ')
       })
 
-      const mock = window.ghostAPI.ollamaChatStream as ReturnType<typeof vi.fn>
+      const mock = window.ghostAPI.chatStream as ReturnType<typeof vi.fn>
       const payload = mock.mock.calls.at(-1)?.[0]
       const userMessage = payload.messages.find((m: any) => m.role === 'user')
 
@@ -184,13 +183,13 @@ describe('useGhostAI', () => {
       })
 
       // Second turn: send another screenshot. The first image must NOT be
-      // re-sent, otherwise the request grows every turn and Ollama eventually
+      // re-sent, otherwise the request grows every turn and the engine eventually
       // fails with "400: unexpected EOF".
       await act(async () => {
         await result.current.sendMessage('Second shot', 'data:image/png;base64,secondImg')
       })
 
-      const mock = window.ghostAPI.ollamaChatStream as ReturnType<typeof vi.fn>
+      const mock = window.ghostAPI.chatStream as ReturnType<typeof vi.fn>
       const payload = mock.mock.calls.at(-1)?.[0]
       const messagesWithImages = payload.messages.filter((m: any) => m.images)
 
@@ -207,7 +206,7 @@ describe('useGhostAI', () => {
         await result.current.sendMessage('Hello without image')
       })
 
-      const mock = window.ghostAPI.ollamaChatStream as ReturnType<typeof vi.fn>
+      const mock = window.ghostAPI.chatStream as ReturnType<typeof vi.fn>
       const payload = mock.mock.calls.at(-1)?.[0]
       const userMessage = payload.messages.find((m: any) => m.role === 'user')
 
@@ -223,11 +222,11 @@ describe('useGhostAI', () => {
       })
 
       expect(result.current.messages.length).toBe(0)
-      expect(window.ghostAPI.ollamaChatStream).not.toHaveBeenCalled()
+      expect(window.ghostAPI.chatStream).not.toHaveBeenCalled()
     })
 
     it('should skip when already streaming', async () => {
-      window.ghostAPI.ollamaChatStream = vi.fn().mockImplementation(() => new Promise(() => {})) // never resolves
+      window.ghostAPI.chatStream = vi.fn().mockImplementation(() => new Promise(() => {})) // never resolves
       const { result } = renderHook(() => useGhostAI())
 
       await waitFor(() => expect(result.current.isConnected).toBe(true))
@@ -246,7 +245,7 @@ describe('useGhostAI', () => {
     })
 
     it('should handle error response', async () => {
-      window.ghostAPI.ollamaChatStream = vi.fn().mockResolvedValue({
+      window.ghostAPI.chatStream = vi.fn().mockResolvedValue({
         success: false,
         error: 'Connection refused',
       })
@@ -268,7 +267,7 @@ describe('useGhostAI', () => {
     it('should include conversation context (last 20 messages)', async () => {
       // Use error response so sendMessage's error branch resets isStreaming
       // This allows the second sendMessage call to proceed
-      window.ghostAPI.ollamaChatStream = vi.fn().mockResolvedValue({
+      window.ghostAPI.chatStream = vi.fn().mockResolvedValue({
         success: false,
         error: 'test error',
       })
@@ -288,10 +287,10 @@ describe('useGhostAI', () => {
         await result.current.sendMessage('Second question')
       })
 
-      // Verify ollamaChatStream was called twice
-      expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalledTimes(2)
+      // Verify chatStream was called twice
+      expect(window.ghostAPI.chatStream).toHaveBeenCalledTimes(2)
 
-      const lastCall = (window.ghostAPI.ollamaChatStream as any).mock.calls.at(-1)[0]
+      const lastCall = (window.ghostAPI.chatStream as any).mock.calls.at(-1)[0]
       const messages = lastCall.messages
       expect(messages[0].role).toBe('system')
       // Should have system + first user + first assistant(error) + second user = 4
@@ -309,7 +308,7 @@ describe('useGhostAI', () => {
         await result.current.sendMessage('Hello')
       })
 
-      expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalledWith(
+      expect(window.ghostAPI.chatStream).toHaveBeenCalledWith(
         expect.objectContaining({ options: { num_ctx: 16384 } })
       )
     })
@@ -322,7 +321,7 @@ describe('useGhostAI', () => {
         await result.current.sendMessage('What did they ask?', undefined, { context: 'A: what is the budget?' })
       })
 
-      const sent = (window.ghostAPI.ollamaChatStream as any).mock.calls[0][0].messages
+      const sent = (window.ghostAPI.chatStream as any).mock.calls[0][0].messages
       expect(sent[0]).toEqual(expect.objectContaining({ role: 'system', content: getActivePreset(result.current.settings).systemPrompt }))
       expect(sent[1].role).toBe('system')
       expect(sent[1].content).toContain('A: what is the budget?')
@@ -332,7 +331,7 @@ describe('useGhostAI', () => {
     })
 
     it('should drop the oldest history to fit the context window', async () => {
-      window.ghostAPI.ollamaChatStream = vi.fn().mockResolvedValue({ success: false, error: 'x' })
+      window.ghostAPI.chatStream = vi.fn().mockResolvedValue({ success: false, error: 'x' })
       const { result } = renderHook(() => useGhostAI())
       await waitFor(() => expect(result.current.isConnected).toBe(true))
       // 4096 window → ~3072-token prompt budget; each message below is ~1000 tokens
@@ -344,7 +343,7 @@ describe('useGhostAI', () => {
         })
       }
 
-      const sent = (window.ghostAPI.ollamaChatStream as any).mock.calls.at(-1)[0].messages
+      const sent = (window.ghostAPI.chatStream as any).mock.calls.at(-1)[0].messages
       const userContents = sent.filter((m: any) => m.role === 'user').map((m: any) => m.content.split(' ')[0])
       expect(userContents).not.toContain('first')
       expect(userContents.at(-1)).toBe('fourth')
@@ -376,11 +375,11 @@ describe('useGhostAI', () => {
       const { result } = renderHook(() => useGhostAI())
 
       act(() => {
-        result.current.updateSettings({ selectedModel: 'llama3:8b' })
+        result.current.updateSettings({ selectedModel: 'llama.cpp/gemma-4-E2B-it.Q4_K_M' })
       })
 
-      expect(result.current.settings.selectedModel).toBe('llama3:8b')
-      expect(result.current.settings.ollamaBaseUrl).toBe('http://localhost:11434') // unchanged
+      expect(result.current.settings.selectedModel).toBe('llama.cpp/gemma-4-E2B-it.Q4_K_M')
+      expect(result.current.settings.opacity).toBe(0.9) // unchanged
     })
 
     it('should update multiple fields at once', () => {
@@ -388,13 +387,13 @@ describe('useGhostAI', () => {
 
       act(() => {
         result.current.updateSettings({
-          selectedModel: 'llama3:8b',
+          selectedModel: 'llama.cpp/gemma-4-E2B-it.Q4_K_M',
           opacity: 0.5,
           transcriptionInterval: 20,
         })
       })
 
-      expect(result.current.settings.selectedModel).toBe('llama3:8b')
+      expect(result.current.settings.selectedModel).toBe('llama.cpp/gemma-4-E2B-it.Q4_K_M')
       expect(result.current.settings.opacity).toBe(0.5)
       expect(result.current.settings.transcriptionInterval).toBe(20)
     })
@@ -463,7 +462,7 @@ describe('useGhostAI', () => {
       expect(result.current.messages.length).toBe(0)
     })
 
-    it('should include cropped image in Ollama payload', async () => {
+    it('should include cropped image in the chat payload', async () => {
       window.ghostAPI.captureScreenshotCrop = vi.fn().mockResolvedValue('data:image/png;base64,croppedBase64Data')
       const { result } = renderHook(() => useGhostAI())
       await waitFor(() => expect(result.current.isConnected).toBe(true))
@@ -472,7 +471,7 @@ describe('useGhostAI', () => {
         await result.current.analyzeScreenshotCrop()
       })
 
-      const mock = window.ghostAPI.ollamaChatStream as ReturnType<typeof vi.fn>
+      const mock = window.ghostAPI.chatStream as ReturnType<typeof vi.fn>
       const payload = mock.mock.calls.at(-1)?.[0]
       const userMessage = payload.messages.find((m: any) => m.role === 'user')
 
@@ -521,7 +520,7 @@ describe('useGhostAI', () => {
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
       const { result } = renderHook(() => useGhostAI())
       await waitFor(() => expect(result.current.settingsLoaded).toBe(true))
-      expect(result.current.settings.selectedModel).toBe('gemma4:latest')
+      expect(result.current.settings.selectedModel).toBe('llama.cpp/gemma-4-E4B-it.Q4_K_M')
       spy.mockRestore()
     })
   })
@@ -536,7 +535,7 @@ describe('useGhostAI', () => {
         await result.current.sendMessage('Hello')
       })
 
-      const sent = (window.ghostAPI.ollamaChatStream as any).mock.calls[0][0].messages
+      const sent = (window.ghostAPI.chatStream as any).mock.calls[0][0].messages
       expect(sent[0].content).toContain('technical interview')
     })
 
@@ -555,7 +554,7 @@ describe('useGhostAI', () => {
         })
       })
 
-      const sent = (window.ghostAPI.ollamaChatStream as any).mock.calls[1][0].messages
+      const sent = (window.ghostAPI.chatStream as any).mock.calls[1][0].messages
       expect(sent[0]).toEqual({ role: 'system', content: 'NOTES RULES' })
       expect(sent.some((m: any) => m.content === 'Earlier question')).toBe(false)
       expect(sent.at(-1)).toEqual({ role: 'user', content: 'Write notes' })
@@ -570,14 +569,14 @@ describe('useGhostAI', () => {
     // through the onStreamChunk listener the hook registered.
     function controllableStream() {
       const finishers: ((r: any) => void)[] = []
-      window.ghostAPI.ollamaChatStream = vi.fn().mockImplementation(
+      window.ghostAPI.chatStream = vi.fn().mockImplementation(
         () => new Promise(resolve => finishers.push(resolve)),
       )
       const emit = (chunk: { requestId: string; content?: string; thinking?: string }) => {
         const listener = (window.ghostAPI.onStreamChunk as any).mock.calls.at(-1)[0]
         listener({ content: '', thinking: '', ...chunk })
       }
-      const requestId = (n = 0) => (window.ghostAPI.ollamaChatStream as any).mock.calls[n][0].requestId
+      const requestId = (n = 0) => (window.ghostAPI.chatStream as any).mock.calls[n][0].requestId
       return { finishers, emit, requestId }
     }
 
@@ -591,7 +590,7 @@ describe('useGhostAI', () => {
       const stream = controllableStream()
       const { result } = await ready()
       act(() => { result.current.sendMessage('Hello') })
-      await waitFor(() => expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalled())
+      await waitFor(() => expect(window.ghostAPI.chatStream).toHaveBeenCalled())
 
       act(() => {
         stream.emit({ requestId: stream.requestId(), content: 'Hi ' })
@@ -610,7 +609,7 @@ describe('useGhostAI', () => {
       const stream = controllableStream()
       const { result } = await ready()
       act(() => { result.current.sendMessage('Why?') })
-      await waitFor(() => expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalled())
+      await waitFor(() => expect(window.ghostAPI.chatStream).toHaveBeenCalled())
 
       act(() => stream.emit({ requestId: stream.requestId(), thinking: 'Considering...' }))
       expect(result.current.messages[1]).toEqual(expect.objectContaining({ content: '', thinking: 'Considering...' }))
@@ -623,22 +622,22 @@ describe('useGhostAI', () => {
       const { result } = await ready()
       expect(result.current.settings.reasoning).toBe(true)
       await act(async () => { await result.current.sendMessage('a') })
-      expect((window.ghostAPI.ollamaChatStream as any).mock.calls[0][0]).not.toHaveProperty('think')
+      expect((window.ghostAPI.chatStream as any).mock.calls[0][0]).not.toHaveProperty('think')
 
       act(() => result.current.updateSettings({ reasoning: false }))
       await act(async () => { await result.current.sendMessage('b') })
-      expect((window.ghostAPI.ollamaChatStream as any).mock.calls[1][0].think).toBe(false)
+      expect((window.ghostAPI.chatStream as any).mock.calls[1][0].think).toBe(false)
     })
 
     it('should stop the active request and keep the partial reply', async () => {
       const stream = controllableStream()
       const { result } = await ready()
       act(() => { result.current.sendMessage('Long answer please') })
-      await waitFor(() => expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalled())
+      await waitFor(() => expect(window.ghostAPI.chatStream).toHaveBeenCalled())
       act(() => stream.emit({ requestId: stream.requestId(), content: 'Part one' }))
 
       act(() => result.current.stopGeneration())
-      expect(window.ghostAPI.ollamaAbort).toHaveBeenCalledWith(stream.requestId())
+      expect(window.ghostAPI.chatAbort).toHaveBeenCalledWith(stream.requestId())
 
       await act(async () => stream.finishers[0]({ success: true, aborted: true, content: 'Part one', thinking: '' }))
       expect(result.current.messages[1]).toEqual(expect.objectContaining({ content: 'Part one', stopped: true, isStreaming: false }))
@@ -649,33 +648,33 @@ describe('useGhostAI', () => {
       const stream = controllableStream()
       const { result } = await ready()
       act(() => { result.current.sendMessage('Hi') })
-      await waitFor(() => expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalled())
+      await waitFor(() => expect(window.ghostAPI.chatStream).toHaveBeenCalled())
       act(() => stream.emit({ requestId: stream.requestId(), content: 'Half' }))
-      await act(async () => stream.finishers[0]({ success: false, error: 'Ollama 500: runner crashed', content: 'Half' }))
-      expect(result.current.messages[1].content).toBe('Half\n\nError: Ollama 500: runner crashed')
+      await act(async () => stream.finishers[0]({ success: false, error: 'Engine failed: out of memory', content: 'Half' }))
+      expect(result.current.messages[1].content).toBe('Half\n\nError: Engine failed: out of memory')
     })
 
     it('should queue requests made while streaming and run them in order', async () => {
       const stream = controllableStream()
       const { result } = await ready()
       act(() => { result.current.sendMessage('first') })
-      await waitFor(() => expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(window.ghostAPI.chatStream).toHaveBeenCalledTimes(1))
 
       act(() => {
         result.current.sendMessage('screenshot', 'data:image/png;base64,abc')
         result.current.sendMessage('notes', undefined, { kind: 'notes' })
       })
       expect(result.current.queuedCount).toBe(2)
-      expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalledTimes(1)
+      expect(window.ghostAPI.chatStream).toHaveBeenCalledTimes(1)
 
       await act(async () => stream.finishers[0]({ success: true, content: 'one' }))
-      await waitFor(() => expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(window.ghostAPI.chatStream).toHaveBeenCalledTimes(2))
       expect(result.current.queuedCount).toBe(1)
-      const second = (window.ghostAPI.ollamaChatStream as any).mock.calls[1][0].messages.at(-1)
+      const second = (window.ghostAPI.chatStream as any).mock.calls[1][0].messages.at(-1)
       expect(second.images).toEqual(['abc'])
 
       await act(async () => stream.finishers[1]({ success: true, content: 'two' }))
-      await waitFor(() => expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalledTimes(3))
+      await waitFor(() => expect(window.ghostAPI.chatStream).toHaveBeenCalledTimes(3))
       await act(async () => stream.finishers[2]({ success: true, content: 'three' }))
       expect(result.current.messages.map(m => m.content)).toEqual([
         'first', 'one', '[Screenshot attached]\n\nscreenshot', 'two', 'notes', 'three',
@@ -688,7 +687,7 @@ describe('useGhostAI', () => {
       controllableStream()
       const { result } = await ready()
       act(() => { result.current.sendMessage('first') })
-      await waitFor(() => expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalled())
+      await waitFor(() => expect(window.ghostAPI.chatStream).toHaveBeenCalled())
       act(() => {
         for (let i = 0; i < MAX_QUEUED_REQUESTS + 2; i++) result.current.sendMessage(`q${i}`)
       })
@@ -699,22 +698,22 @@ describe('useGhostAI', () => {
       const stream = controllableStream()
       const { result } = await ready()
       act(() => { result.current.sendMessage('first') })
-      await waitFor(() => expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalled())
+      await waitFor(() => expect(window.ghostAPI.chatStream).toHaveBeenCalled())
       act(() => { result.current.sendMessage('queued') })
 
       act(() => result.current.clearChat())
-      expect(window.ghostAPI.ollamaAbort).toHaveBeenCalledWith(stream.requestId())
+      expect(window.ghostAPI.chatAbort).toHaveBeenCalledWith(stream.requestId())
       expect(result.current.queuedCount).toBe(0)
       expect(result.current.messages).toEqual([])
 
       await act(async () => stream.finishers[0]({ success: true, aborted: true, content: '' }))
-      expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalledTimes(1)
+      expect(window.ghostAPI.chatStream).toHaveBeenCalledTimes(1)
     })
 
-    it('should show why a non-local Ollama is refused', async () => {
-      window.ghostAPI.ollamaStatus = vi.fn().mockResolvedValue({ connected: false, models: [], error: 'Only a local Ollama is allowed' })
+    it('should show why the model list failed', async () => {
+      window.ghostAPI.modelStatus = vi.fn().mockResolvedValue({ connected: false, models: [], error: 'Could not list the models' })
       const { result } = renderHook(() => useGhostAI())
-      await waitFor(() => expect(result.current.connectionError).toBe('Only a local Ollama is allowed'))
+      await waitFor(() => expect(result.current.connectionError).toBe('Could not list the models'))
       expect(result.current.isConnected).toBe(false)
     })
   })
@@ -774,10 +773,10 @@ describe('useGhostAI', () => {
       await act(async () => { await result.current.sendMessage('Why am I a fit?', undefined, { context: 'A: tell me about yourself' }) })
 
       expect(window.ghostAPI.docsSearch).toHaveBeenCalledWith(expect.objectContaining({
-        query: expect.stringContaining('Why am I a fit?'), embeddingModel: 'nomic-embed-text', maxTokens: 1024,
+        query: expect.stringContaining('Why am I a fit?'), maxTokens: 1024,
       }))
       expect((window.ghostAPI.docsSearch as any).mock.calls[0][0].query).toContain('A: tell me about yourself')
-      const sent = (window.ghostAPI.ollamaChatStream as any).mock.calls[0][0].messages
+      const sent = (window.ghostAPI.chatStream as any).mock.calls[0][0].messages
       const docsMsg = sent.find((m: any) => m.content.includes("user's own documents"))
       expect(docsMsg.role).toBe('system')
       expect(docsMsg.content).toContain('[cv.pdf]\nFive years of React')
@@ -788,7 +787,7 @@ describe('useGhostAI', () => {
       const { result } = renderHook(() => useGhostAI())
       await waitFor(() => expect(result.current.settingsLoaded).toBe(true))
       await act(async () => { await result.current.sendMessage('Hello') })
-      const sent = (window.ghostAPI.ollamaChatStream as any).mock.calls[0][0].messages
+      const sent = (window.ghostAPI.chatStream as any).mock.calls[0][0].messages
       expect(sent.some((m: any) => m.content.includes("user's own documents"))).toBe(false)
       expect(result.current.messages[1].sources).toBeUndefined()
     })
@@ -806,7 +805,7 @@ describe('useGhostAI', () => {
       const { result } = renderHook(() => useGhostAI())
       await waitFor(() => expect(result.current.settingsLoaded).toBe(true))
       await act(async () => { await result.current.sendMessage('Hello') })
-      expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalled()
+      expect(window.ghostAPI.chatStream).toHaveBeenCalled()
       warn.mockRestore()
     })
 
@@ -820,11 +819,6 @@ describe('useGhostAI', () => {
       expect(result.current.messages[1].sources).toEqual(['d0.md'])
     })
 
-    it('should list local embedding models separately', async () => {
-      window.ghostAPI.ollamaStatus = vi.fn().mockResolvedValue({ connected: true, models: [], embeddingModels: ['nomic-embed-text:latest'] })
-      const { result } = renderHook(() => useGhostAI())
-      await waitFor(() => expect(result.current.embeddingModels).toEqual(['nomic-embed-text:latest']))
-    })
   })
 
   describe('context window and reasoning', () => {
@@ -832,7 +826,7 @@ describe('useGhostAI', () => {
     const plainModel = { name: 'gemma3:4b', size: 1, digest: 'b', modified_at: '', capabilities: ['completion', 'vision'] }
 
     async function withModel(model: typeof thinkingModel, settings: Record<string, unknown> = {}) {
-      window.ghostAPI.ollamaStatus = vi.fn().mockResolvedValue({ connected: true, models: [model] })
+      window.ghostAPI.modelStatus = vi.fn().mockResolvedValue({ connected: true, models: [model] })
       window.ghostAPI.settingsLoad = vi.fn().mockResolvedValue({ settings: { selectedModel: model.name, ...settings } })
       const hook = renderHook(() => useGhostAI())
       await waitFor(() => expect(hook.result.current.models).toHaveLength(1))
@@ -854,13 +848,13 @@ describe('useGhostAI', () => {
     })
 
     it('should answer without reasoning when thinking used up the window', async () => {
-      window.ghostAPI.ollamaChatStream = vi.fn()
+      window.ghostAPI.chatStream = vi.fn()
         .mockResolvedValueOnce({ success: true, content: '', thinking: 'long reasoning...', doneReason: 'length' })
         .mockResolvedValueOnce({ success: true, content: '- Budget approved', thinking: '', doneReason: 'stop' })
       const { result } = await withModel(thinkingModel)
       await act(async () => { await result.current.sendMessage('Summarize') })
 
-      const calls = (window.ghostAPI.ollamaChatStream as any).mock.calls
+      const calls = (window.ghostAPI.chatStream as any).mock.calls
       expect(calls).toHaveLength(2)
       expect(calls[0][0]).not.toHaveProperty('think')
       expect(calls[1][0].think).toBe(false)
@@ -874,7 +868,7 @@ describe('useGhostAI', () => {
     })
 
     it('should drop the interim notice when the retry fails', async () => {
-      window.ghostAPI.ollamaChatStream = vi.fn()
+      window.ghostAPI.chatStream = vi.fn()
         .mockResolvedValueOnce({ success: true, content: '', thinking: 'long reasoning...', doneReason: 'length' })
         .mockResolvedValueOnce({ success: false, error: 'model runner has unexpectedly stopped' })
       const { result } = await withModel(thinkingModel)
@@ -884,34 +878,34 @@ describe('useGhostAI', () => {
     })
 
     it('should explain an empty reply when even the retry has no room', async () => {
-      window.ghostAPI.ollamaChatStream = vi.fn().mockResolvedValue({ success: true, content: '', thinking: '', doneReason: 'length' })
+      window.ghostAPI.chatStream = vi.fn().mockResolvedValue({ success: true, content: '', thinking: '', doneReason: 'length' })
       const { result } = await withModel(thinkingModel)
       await act(async () => { await result.current.sendMessage('Summarize') })
-      expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalledTimes(2)
+      expect(window.ghostAPI.chatStream).toHaveBeenCalledTimes(2)
       expect(result.current.messages[1].content).toBe(MESSAGE_NO_ROOM)
     })
 
     it('should mark an answer cut off by the window without retrying', async () => {
-      window.ghostAPI.ollamaChatStream = vi.fn().mockResolvedValue({ success: true, content: '- First point\n- Sec', doneReason: 'length' })
+      window.ghostAPI.chatStream = vi.fn().mockResolvedValue({ success: true, content: '- First point\n- Sec', doneReason: 'length' })
       const { result } = await withModel(thinkingModel)
       await act(async () => { await result.current.sendMessage('Summarize') })
-      expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalledTimes(1)
+      expect(window.ghostAPI.chatStream).toHaveBeenCalledTimes(1)
       expect(result.current.messages[1]).toEqual(expect.objectContaining({ content: '- First point\n- Sec', notice: NOTICE_CUT_OFF }))
     })
 
     it('should not retry when reasoning is off', async () => {
-      window.ghostAPI.ollamaChatStream = vi.fn().mockResolvedValue({ success: true, content: '', doneReason: 'length' })
+      window.ghostAPI.chatStream = vi.fn().mockResolvedValue({ success: true, content: '', doneReason: 'length' })
       const { result } = await withModel(thinkingModel, { reasoning: false })
       await act(async () => { await result.current.sendMessage('Summarize') })
-      expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalledTimes(1)
+      expect(window.ghostAPI.chatStream).toHaveBeenCalledTimes(1)
       expect(result.current.messages[1].content).toBe(MESSAGE_NO_ROOM)
     })
 
     it('should not retry a reply the user stopped', async () => {
-      window.ghostAPI.ollamaChatStream = vi.fn().mockResolvedValue({ success: true, aborted: true, content: '', thinking: 'x' })
+      window.ghostAPI.chatStream = vi.fn().mockResolvedValue({ success: true, aborted: true, content: '', thinking: 'x' })
       const { result } = await withModel(thinkingModel)
       await act(async () => { await result.current.sendMessage('Summarize') })
-      expect(window.ghostAPI.ollamaChatStream).toHaveBeenCalledTimes(1)
+      expect(window.ghostAPI.chatStream).toHaveBeenCalledTimes(1)
       expect(result.current.messages[1].stopped).toBe(true)
     })
   })

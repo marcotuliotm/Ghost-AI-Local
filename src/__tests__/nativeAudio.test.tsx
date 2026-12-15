@@ -12,8 +12,7 @@ const props = {
   onSummarizePT: vi.fn(),
   isConnected: true,
   settings: {
-    selectedModel: 'gemma4:latest',
-    ollamaBaseUrl: 'http://localhost:11434',
+    selectedModel: 'llama.cpp/gemma-4-E4B-it.Q4_K_M',
     transcriptionInterval: 12,
     speakerThreshold: 0.85,
     whisperModel: 'onnx-community/whisper-small',

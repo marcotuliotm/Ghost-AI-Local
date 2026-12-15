@@ -34,7 +34,6 @@ interface AudioCaptureProps {
   canLoadWhisper?: boolean
   settings: {
     selectedModel: string
-    ollamaBaseUrl: string
     transcriptionInterval: number
     speakerThreshold: number
     whisperModel?: string
@@ -549,7 +548,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
               className={`px-1.5 py-0.5 rounded-full text-footnote transition-colors ${
                 autoSendOn ? 'bg-ghost-accent/20 text-ghost-accent' : 'bg-ghost-fill text-ghost-text-muted'
               }`}
-              title="Automatically send transcription to Ollama at the configured interval"
+              title="Automatically send transcription to the model at the configured interval"
             >
               Auto
             </button>
@@ -562,7 +561,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
                 >
                   -
                 </button>
-                <span className="text-footnote text-ghost-text-muted w-5 text-center" title="Interval between automatic sends to Ollama (seconds)">
+                <span className="text-footnote text-ghost-text-muted w-5 text-center" title="Interval between automatic sends to the model (seconds)">
                   {autoSendInterval}s
                 </span>
                 <button

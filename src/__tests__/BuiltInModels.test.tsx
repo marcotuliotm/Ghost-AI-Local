@@ -10,12 +10,12 @@ const installed = (fileName: string, size = 5_390_341_568) => ({ fileName, size,
 
 describe('BuiltInModels', () => {
   it('should list the Gemma 4 catalog with download buttons', async () => {
-    render(<BuiltInModels selectedModel="gemma4:latest" onUse={vi.fn()} />)
+    render(<BuiltInModels selectedModel="llama.cpp/gemma-4-E4B-it.Q4_K_M" onUse={vi.fn()} />)
     await waitFor(() => expect(window.ghostAPI.llamaCppList).toHaveBeenCalled())
     expect(screen.getByText('Gemma 4 E2B')).toBeInTheDocument()
     expect(screen.getByText('Gemma 4 E4B')).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Download' }).length).toBeGreaterThanOrEqual(2)
-    expect(screen.getByText(/no Ollama needed/)).toBeInTheDocument()
+    expect(screen.getByText(/nothing leaves it/)).toBeInTheDocument()
   })
 
   it('should offer image support for a downloaded model without it (Tauri)', async () => {
@@ -42,7 +42,7 @@ describe('BuiltInModels', () => {
 
   it('should hide the notes in compact mode', () => {
     render(<BuiltInModels selectedModel="" onUse={vi.fn()} compact />)
-    expect(screen.queryByText(/no Ollama needed/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/nothing leaves it/)).not.toBeInTheDocument()
   })
 
   it('should download, show progress and refresh the model list', async () => {

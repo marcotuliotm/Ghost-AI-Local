@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Settings } from '../types'
-import { findModel, type DocumentInfo } from '../lib/rag'
+import type { DocumentInfo } from '../lib/rag'
 
 interface DocumentsPanelProps {
-  settings: Settings
-  embeddingModels: string[] // local Ollama embedding models
-  isConnected: boolean
-  updateSettings: (patch: Partial<Settings>) => void
   onBack: () => void
 }
 
@@ -18,18 +13,13 @@ function formatSize(bytes: number): string {
 
 /**
  * The user's documents (CV, job description, agenda, notes...) whose relevant
- * excerpts are sent with each request. Files are read and indexed locally;
- * semantic search uses a local Ollama embedding model when one is installed,
- * keyword search otherwise.
+ * excerpts are sent with each request. Files are read, indexed and searched
+ * (by keywords) on this machine, in the app itself.
  */
-export function DocumentsPanel({ settings, embeddingModels, isConnected, updateSettings, onBack }: DocumentsPanelProps) {
+export function DocumentsPanel({ onBack }: DocumentsPanelProps) {
   const [docs, setDocs] = useState<DocumentInfo[]>([])
-  const [busy, setBusy] = useState<'' | 'adding' | 'reindexing'>('')
+  const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<{ name: string; error: string }[]>([])
-
-  const installed = findModel(embeddingModels.map(name => ({ name })), settings.embeddingModel)?.name ?? null
-  const needsReindex = installed !== null && docs.some(d => d.embeddingModel !== installed)
-  const opts = { baseUrl: settings.ollamaBaseUrl, embeddingModel: settings.embeddingModel }
 
   const refresh = useCallback(async () => {
     try {
@@ -40,25 +30,14 @@ export function DocumentsPanel({ settings, embeddingModels, isConnected, updateS
   useEffect(() => { refresh() }, [refresh])
 
   const handleAdd = async () => {
-    setBusy('adding')
+    setBusy(true)
     setErrors([])
     try {
-      const res = await window.ghostAPI.docsAdd(opts)
+      const res = await window.ghostAPI.docsAdd()
       setErrors(res.errors ?? [])
       await refresh()
     } finally {
-      setBusy('')
-    }
-  }
-
-  const handleReindex = async () => {
-    setBusy('reindexing')
-    try {
-      const res = await window.ghostAPI.docsReindex(opts)
-      if (res.error) setErrors([{ name: 'Semantic search', error: res.error }])
-      await refresh()
-    } finally {
-      setBusy('')
+      setBusy(false)
     }
   }
 
@@ -78,10 +57,10 @@ export function DocumentsPanel({ settings, embeddingModels, isConnected, updateS
         </div>
         <button
           onClick={handleAdd}
-          disabled={busy !== ''}
+          disabled={busy}
           className="px-3 py-1 rounded-full bg-ghost-accent hover:bg-ghost-accent-hover text-body text-white transition-colors no-drag disabled:opacity-40"
         >
-          {busy === 'adding' ? 'Adding...' : 'Add'}
+          {busy ? 'Adding...' : 'Add'}
         </button>
       </div>
 
@@ -108,7 +87,7 @@ export function DocumentsPanel({ settings, embeddingModels, isConnected, updateS
                     {doc.name}
                   </div>
                   <div className="text-subhead text-ghost-text-muted">
-                    {formatSize(doc.size)} · {doc.chunkCount} excerpt{doc.chunkCount === 1 ? '' : 's'} · {doc.embeddingModel ? 'semantic + keyword' : 'keyword'}
+                    {formatSize(doc.size)} · {doc.chunkCount} excerpt{doc.chunkCount === 1 ? '' : 's'}
                   </div>
                 </div>
                 <button
@@ -131,39 +110,6 @@ export function DocumentsPanel({ settings, embeddingModels, isConnected, updateS
           </div>
         )}
 
-        <div className="border-t border-ghost-border pt-3 space-y-1.5">
-          <div className="text-body text-ghost-text">Semantic search</div>
-          {installed ? (
-            <>
-              <p className="text-callout text-ghost-text-muted">
-                Using <code className="bg-ghost-fill-strong px-1 rounded">{installed}</code> (local) to match by meaning, combined with keyword search.
-              </p>
-              {needsReindex && (
-                <button
-                  onClick={handleReindex}
-                  disabled={busy !== ''}
-                  className="px-2 py-0.5 rounded-full text-callout bg-ghost-fill text-ghost-text hover:bg-ghost-fill-strong transition-colors disabled:opacity-40"
-                >
-                  {busy === 'reindexing' ? 'Indexing...' : 'Index existing documents'}
-                </button>
-              )}
-            </>
-          ) : (
-            <p className="text-callout text-ghost-text-muted leading-relaxed">
-              {isConnected ? 'Keyword search only.' : 'Ollama is not connected — keyword search only.'} For matching by meaning, install a local embedding model: <code className="bg-ghost-fill-strong px-1 rounded select-text">ollama pull {settings.embeddingModel}</code>
-            </p>
-          )}
-          {embeddingModels.length > 1 && (
-            <select
-              aria-label="Embedding model"
-              value={installed ?? ''}
-              onChange={e => updateSettings({ embeddingModel: e.target.value })}
-              className="w-full bg-ghost-fill border border-ghost-border rounded-lg px-2 py-1 text-callout text-ghost-text focus:outline-none focus:border-ghost-accent appearance-none"
-            >
-              {embeddingModels.map(m => <option key={m} value={m}>{m}</option>)}
-            </select>
-          )}
-        </div>
       </div>
     </div>
   )

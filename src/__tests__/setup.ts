@@ -35,15 +35,15 @@ function createMockNativeAudio() {
 
 // Mock window.ghostAPI
 const createMockGhostAPI = () => ({
-  ollamaChat: vi.fn().mockResolvedValue({ success: true, message: { role: 'assistant', content: 'test response' } }),
-  ollamaChatStream: vi.fn().mockResolvedValue({ success: true, content: 'test response', thinking: '' }),
-  ollamaAbort: vi.fn().mockResolvedValue({ aborted: true }),
+  chat: vi.fn().mockResolvedValue({ success: true, message: { role: 'assistant', content: 'test response' } }),
+  chatStream: vi.fn().mockResolvedValue({ success: true, content: 'test response', thinking: '' }),
+  chatAbort: vi.fn().mockResolvedValue({ aborted: true }),
   llamaCppList: vi.fn().mockResolvedValue({ installed: [], downloads: [] }),
   llamaCppDownload: vi.fn().mockResolvedValue({ success: true, fileName: 'gemma-4-E4B-it.Q4_K_M.gguf' }),
   llamaCppCancel: vi.fn().mockResolvedValue({ canceled: true }),
   llamaCppDelete: vi.fn().mockResolvedValue({ success: true }),
   onLlamaCppProgress: vi.fn().mockReturnValue(() => {}),
-  ollamaStatus: vi.fn().mockResolvedValue({ connected: true, models: [{ name: 'gemma4:latest', size: 1000000, digest: 'abc', modified_at: '2024-01-01' }] }),
+  modelStatus: vi.fn().mockResolvedValue({ connected: true, models: [{ name: 'llama.cpp/gemma-4-E4B-it.Q4_K_M', size: 1000000, digest: 'abc', modified_at: '2024-01-01' }] }),
   captureScreenshot: vi.fn().mockResolvedValue(null),
   captureScreenshotCrop: vi.fn().mockResolvedValue(null),
   minimizeWindow: vi.fn(),
@@ -65,7 +65,6 @@ const createMockGhostAPI = () => ({
   docsAdd: vi.fn().mockResolvedValue({ added: [], errors: [] }),
   docsRemove: vi.fn().mockResolvedValue({ docs: [] }),
   docsSetEnabled: vi.fn().mockResolvedValue({ docs: [] }),
-  docsReindex: vi.fn().mockResolvedValue({ reindexed: 0 }),
   docsSearch: vi.fn().mockResolvedValue({ chunks: [] }),
   getScreenPermission: vi.fn().mockResolvedValue({ status: 'granted' }),
   openPrivacySettings: vi.fn().mockResolvedValue({ opened: true }),

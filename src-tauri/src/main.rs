@@ -3,8 +3,9 @@
 // the same interface the Electron preload exposes.
 //
 // In this process: Gemma 4 (llama.cpp), Whisper (whisper.cpp) and the audio
-// capture (ScreenCaptureKit / CoreAudio). Ollama is reached over local HTTP
-// only (http.rs). No Node, no Chromium.
+// capture (ScreenCaptureKit / CoreAudio), sessions and documents. The only
+// network access is model downloads the user asks for (models.rs). No Node,
+// no Chromium, no local server.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::collections::HashMap;
@@ -19,13 +20,13 @@ use ghost_ai::capture::{Capture, Source};
 use ghost_ai::diarize::Labeler;
 use ghost_ai::engine::{rss_mb, ChatRequest, Engine, Event, DEFAULT_CONTEXT, IDLE_UNLOAD};
 use ghost_ai::gemma::Message;
-use ghost_ai::http;
 use ghost_ai::listen::{ListenEvent, Pipeline};
 use ghost_ai::models::{self, CATALOG};
 use ghost_ai::sessions::SessionStore;
 use ghost_ai::vault::{self, Vault};
 use ghost_ai::whisper;
 use ghost_ai::docs;
+use ghost_ai::documents::{self, DocumentStore};
 use ghost_ai::speaker;
 use ghost_ai::legacy;
 use serde::Deserialize;
@@ -38,7 +39,7 @@ struct AppState {
     data_dir: PathBuf,
     engine: Engine,
     started: Instant,
-    /// Stop flags of streaming requests (built-in engine and Ollama), by request id
+    /// Stop flags of streaming replies (built-in engine), by request id
     streams: Mutex<HashMap<String, Arc<AtomicBool>>>,
     /// Built-in model downloads in progress: id → (cancel, downloaded, total)
     downloads: Mutex<HashMap<String, (Arc<AtomicBool>, u64, u64)>>,
@@ -53,6 +54,8 @@ struct AppState {
     speaker: ghost_ai::speaker::SpeakerSlot,
     /// Speakers, echo and questions for the transcript being recorded
     labeler: Arc<Labeler>,
+    /// The user's documents for retrieval (index loaded on first use)
+    documents: DocumentStore,
     /// idle | loading | ready | error, and the error
     speaker_status: Mutex<(&'static str, Option<String>)>,
 }
@@ -114,36 +117,9 @@ fn settings_save(state: State<'_, AppState>, settings: Value) -> Value {
     }
 }
 
-// --- local HTTP (Ollama) ---
+// --- streaming replies ---
 
-#[tauri::command]
-async fn local_http(url: String, method: Option<String>, body: Option<String>, timeout_ms: Option<u64>) -> http::HttpResponse {
-    tauri::async_runtime::spawn_blocking(move || {
-        http::request(&url, method.as_deref().unwrap_or("GET"), body, timeout_ms.map(Duration::from_millis))
-    })
-    .await
-    .unwrap_or_else(|e| http::HttpResponse { ok: false, status: 0, body: String::new(), error: Some(e.to_string()) })
-}
-
-/// POST and stream the response line by line as `http-line` { requestId, line }
-#[tauri::command]
-async fn local_http_stream(app: AppHandle, request_id: String, url: String, body: String) -> http::StreamResponse {
-    let cancel = Arc::new(AtomicBool::new(false));
-    app.state::<AppState>().streams.lock().unwrap().insert(request_id.clone(), cancel.clone());
-    let a = app.clone();
-    let id = request_id.clone();
-    let res = tauri::async_runtime::spawn_blocking(move || {
-        http::stream_lines(&url, body, &cancel, |line| {
-            let _ = a.emit("http-line", json!({ "requestId": id, "line": line }));
-        })
-    })
-    .await
-    .unwrap_or_else(|e| http::StreamResponse { ok: false, status: 0, body: String::new(), aborted: false, error: Some(e.to_string()) });
-    app.state::<AppState>().streams.lock().unwrap().remove(&request_id);
-    res
-}
-
-/// Stop a streaming request (Ollama or the built-in engine)
+/// Stop a streaming reply of the built-in engine
 #[tauri::command]
 fn stream_abort(state: State<'_, AppState>, request_id: String) -> bool {
     match state.streams.lock().unwrap().get(&request_id) {
@@ -262,7 +238,7 @@ fn builtin_delete(state: State<'_, AppState>, file_name: String) -> Value {
 struct ChatMessageIn {
     role: String,
     content: String,
-    /// Ollama-style images: base64 PNG/JPEG (a data: URL prefix is tolerated)
+    /// Images: base64 PNG/JPEG (a data: URL prefix is tolerated)
     #[serde(default)]
     images: Vec<String>,
 }
@@ -292,8 +268,8 @@ fn messages_in(messages: Vec<ChatMessageIn>) -> Result<Vec<Message>, String> {
 }
 
 /// A reply from Gemma in this process. With `stream`, chunks arrive as
-/// `builtin-chunk` { requestId, content, thinking }. Resolves like Ollama's
-/// stream: { success, content, thinking, doneReason, aborted?, error? }.
+/// `builtin-chunk` { requestId, content, thinking }. Resolves with the
+/// whole reply: { success, content, thinking, doneReason, aborted?, error? }.
 #[tauri::command]
 async fn builtin_chat(
     app: AppHandle,
@@ -317,7 +293,7 @@ async fn builtin_chat(
         let error = if CATALOG.iter().any(|c| c.file == file_name) {
             "Image support for this model isn't downloaded yet. In Settings > Built-in engine, click \"Add image support\"."
         } else {
-            "This built-in model has no image support. To analyze screenshots, use a Gemma 4 model from the list or a vision model in Ollama."
+            "This built-in model has no image support. To analyze screenshots, add image support in Settings > Built-in engine."
         };
         return json!({ "success": false, "error": error });
     }
@@ -869,11 +845,11 @@ async fn sessions_delete_all(app: AppHandle) -> Value {
     json!({ "success": true })
 }
 
-// --- documents (reading files + the index; the logic is in src/platform/tauriDocuments.ts) ---
+// --- documents (files read in docs.rs; chunks, index and keyword search in documents.rs) ---
 
-/// The user picks files; returns each one's text, or why it can't be used
+/// The user picks files; each readable one is chunked and added to the index
 #[tauri::command]
-async fn docs_pick(app: AppHandle) -> Value {
+async fn docs_add(app: AppHandle) -> Value {
     let dialog = app
         .dialog()
         .file()
@@ -881,27 +857,46 @@ async fn docs_pick(app: AppHandle) -> Value {
         .add_filter("Documents", docs::EXTENSIONS);
     let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_files()).await.ok().flatten();
     let Some(paths) = picked else {
-        return json!({ "canceled": true, "files": [] });
+        return json!({ "added": [], "errors": [], "canceled": true });
     };
-    let files = tauri::async_runtime::spawn_blocking(move || {
-        paths.into_iter().filter_map(|p| p.into_path().ok()).map(|p| docs::read(&p)).collect::<Vec<_>>()
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let files = paths.into_iter().filter_map(|p| p.into_path().ok()).map(|p| docs::read(&p)).collect::<Vec<_>>();
+        app.state::<AppState>().documents.add(files)
     })
     .await
     .unwrap_or_default();
-    json!({ "canceled": false, "files": files })
+    json!(result)
 }
 
 #[tauri::command]
-fn docs_index_load(state: State<'_, AppState>) -> Value {
-    json!({ "index": docs::load_index(&state.data_dir.join("documents")) })
+async fn docs_list(app: AppHandle) -> Value {
+    let docs = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().documents.list()).await.unwrap_or_default();
+    json!({ "docs": docs })
 }
 
 #[tauri::command]
-fn docs_index_save(state: State<'_, AppState>, data: String) -> Value {
-    match docs::save_index(&state.data_dir.join("documents"), &data) {
-        Ok(()) => json!({ "success": true }),
-        Err(e) => json!({ "success": false, "error": e }),
-    }
+async fn docs_remove(app: AppHandle, id: String) -> Value {
+    let docs = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().documents.remove(&id)).await.unwrap_or_default();
+    json!({ "docs": docs })
+}
+
+#[tauri::command]
+async fn docs_set_enabled(app: AppHandle, id: String, enabled: bool) -> Value {
+    let docs = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().documents.set_enabled(&id, enabled))
+        .await
+        .unwrap_or_default();
+    json!({ "docs": docs })
+}
+
+/// Excerpts for a request: every enabled document when they fit `maxTokens`, else the best keyword matches
+#[tauri::command]
+async fn docs_search(app: AppHandle, query: String, k: Option<usize>, max_tokens: Option<usize>) -> Value {
+    let chunks = tauri::async_runtime::spawn_blocking(move || {
+        app.state::<AppState>().documents.search(&query, k.unwrap_or(documents::TOP_K), max_tokens.unwrap_or(0))
+    })
+    .await
+    .unwrap_or_default();
+    json!({ "chunks": chunks })
 }
 
 // --- files, clipboard, window ---
@@ -980,7 +975,7 @@ fn app_info(state: State<'_, AppState>) -> Value {
 /// can't load or send anything off this machine.
 fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("navigation-guard")
-        .on_navigation(|_, url| ghost_ai::http::is_app_page(url, cfg!(debug_assertions)))
+        .on_navigation(|_, url| ghost_ai::navigation::is_app_page(url, cfg!(debug_assertions)))
         .build()
 }
 
@@ -995,6 +990,7 @@ fn main() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             app.manage(AppState {
+                documents: DocumentStore::new(data_dir.join("documents")),
                 data_dir,
                 engine: Engine::start(IDLE_UNLOAD),
                 started: Instant::now(),
@@ -1027,8 +1023,6 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             settings_load,
             settings_save,
-            local_http,
-            local_http_stream,
             stream_abort,
             builtin_list,
             builtin_download,
@@ -1054,9 +1048,11 @@ fn main() {
             sessions_markdown,
             sessions_delete,
             sessions_delete_all,
-            docs_pick,
-            docs_index_load,
-            docs_index_save,
+            docs_add,
+            docs_list,
+            docs_remove,
+            docs_set_enabled,
+            docs_search,
             copy_text,
             window_action,
             app_info,

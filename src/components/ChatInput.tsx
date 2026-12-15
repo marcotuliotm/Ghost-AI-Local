@@ -62,7 +62,7 @@ export const ChatInput = forwardRef<HTMLInputElement, ChatInputProps>(
               onKeyDown={handleKeyDown}
               placeholder={
                 !isConnected
-                  ? 'Ollama disconnected...'
+                  ? 'No model downloaded...'
                   : isStreaming
                     ? `Generating response...${queuedCount > 0 ? ` (${queuedCount} queued)` : ''}`
                     : `Ask something... (${focusShortcut})`

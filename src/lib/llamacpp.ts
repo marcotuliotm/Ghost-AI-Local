@@ -1,9 +1,8 @@
 // Built-in engine (llama.cpp compiled into the app, src-tauri/src/engine.rs):
 // model catalog, names, message conversion and stream parsing. Pure module.
 
-// Built-in models appear in the same model list as Ollama's, under this prefix
-// (e.g. "llama.cpp/gemma-4-E4B-it.Q4_K_M"), so the adapter can tell where
-// a request goes from the model name alone.
+// Built-in models are named with this prefix (e.g.
+// "llama.cpp/gemma-4-E4B-it.Q4_K_M"): the GGUF file name without .gguf.
 export const LLAMACPP_PREFIX = 'llama.cpp/'
 
 export interface LlamaCppCatalogModel {
@@ -72,6 +71,9 @@ export function llamaCppFileName(modelName: unknown): string | null {
   return `${stem}.gguf`
 }
 
+// The model selected until the user picks another (Gemma 4 E4B)
+export const DEFAULT_MODEL = llamaCppModelName(LLAMACPP_CATALOG.find(m => m.id === DEFAULT_LLAMACPP_MODEL_ID)!.fileName)
+
 export function findCatalogModel(id: unknown): LlamaCppCatalogModel | undefined {
   return LLAMACPP_CATALOG.find(m => m.id === id)
 }
@@ -98,7 +100,7 @@ export interface LlamaCppInstalledModel {
   vision?: boolean
 }
 
-// Installed GGUFs in the shape of an Ollama /api/tags entry, for the model list
+// Installed GGUFs as model-list entries
 export function toModelListEntry(model: LlamaCppInstalledModel) {
   return {
     name: llamaCppModelName(model.fileName),
@@ -116,83 +118,9 @@ export function llamaCppLabel(modelName: string): string {
   return known ? `${known.label} (built-in)` : modelName
 }
 
-// How a model name is shown: built-in models by their label, Ollama's as is
+// How a model name is shown: by its catalog label, else as is
 export function modelDisplayName(modelName: string): string {
   return isLlamaCppModel(modelName) ? llamaCppLabel(modelName) : modelName
-}
-
-interface ChatMessageIn {
-  role: string
-  content: string
-  images?: string[]
-}
-
-export interface ServerMessage {
-  role: 'system' | 'user' | 'assistant'
-  content: string
-}
-
-/**
- * Ollama-style messages -> the engine's chat messages. System messages
- * (system prompt, transcript, documents) are joined into one at the start,
- * since chat templates expect a single system turn. Consecutive turns from
- * the same side are joined too (Gemma's template requires alternating turns).
- * Images are dropped (the engine refuses them before this).
- */
-export function toServerMessages(messages: ChatMessageIn[]): ServerMessage[] {
-  const system = messages.filter(m => m.role === 'system').map(m => m.content.trim()).filter(Boolean)
-  const out: ServerMessage[] = system.length ? [{ role: 'system', content: system.join('\n\n') }] : []
-  for (const m of messages) {
-    if (m.role !== 'user' && m.role !== 'assistant') continue
-    const last = out[out.length - 1]
-    if (last?.role === m.role) last.content = `${last.content}\n\n${m.content}`
-    else out.push({ role: m.role, content: m.content })
-  }
-  return out
-}
-
-export function hasImages(messages: ChatMessageIn[]): boolean {
-  return messages.some(m => Array.isArray(m.images) && m.images.length > 0)
-}
-
-// llama.cpp finish reasons -> Ollama's done_reason ('length' = window full)
-export function toDoneReason(finishReason: string | null | undefined): 'stop' | 'length' {
-  return finishReason === 'length' ? 'length' : 'stop'
-}
-
-export interface StreamDelta {
-  content: string
-  reasoning: string
-  finishReason: string | null
-  done: boolean
-}
-
-/**
- * One line of an OpenAI-style streamed reply (OpenAI-style server-sent events:
- * `data: {json}` lines, `data: [DONE]` at the end). Returns null for lines
- * that carry nothing (blank lines, comments, keep-alives).
- */
-export function parseStreamLine(line: string): StreamDelta | null {
-  const trimmed = line.trim()
-  if (!trimmed.startsWith('data:')) return null
-  const payload = trimmed.slice(5).trim()
-  if (payload === '[DONE]') return { content: '', reasoning: '', finishReason: null, done: true }
-  let json: any
-  try {
-    json = JSON.parse(payload)
-  } catch {
-    return null
-  }
-  if (json?.error) throw new Error(String(json.error.message ?? json.error))
-  const choice = json?.choices?.[0]
-  if (!choice) return null
-  const delta = choice.delta ?? {}
-  return {
-    content: typeof delta.content === 'string' ? delta.content : '',
-    reasoning: typeof delta.reasoning_content === 'string' ? delta.reasoning_content : '',
-    finishReason: typeof choice.finish_reason === 'string' ? choice.finish_reason : null,
-    done: false,
-  }
 }
 
 export function formatBytes(bytes: number): string {
@@ -200,4 +128,24 @@ export function formatBytes(bytes: number): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
   const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)))
   return `${parseFloat((bytes / Math.pow(1024, i)).toFixed(1))} ${units[i]}`
+}
+
+interface ModelCapabilities {
+  name: string
+  capabilities?: string[]
+}
+
+export function supportsThinking(model: ModelCapabilities | undefined): boolean {
+  return Boolean(model?.capabilities?.includes('thinking'))
+}
+
+/**
+ * Whether requests to `modelName` will reason: the Reasoning setting is on and
+ * the model can think. An unknown model (list not loaded yet) counts as
+ * reasoning, so the bigger reply reserve errs on the safe side.
+ */
+export function isReasoningActive(reasoning: boolean, modelName: string, models: ModelCapabilities[]): boolean {
+  if (!reasoning) return false
+  const model = models.find(m => m.name === modelName)
+  return !model?.capabilities || supportsThinking(model)
 }

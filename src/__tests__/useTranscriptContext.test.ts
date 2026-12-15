@@ -5,8 +5,7 @@ import type { Settings } from '../types'
 import { makeSettings } from './fixtures'
 
 const settings: Settings = makeSettings({
-  ollamaBaseUrl: 'http://localhost:11434',
-  selectedModel: 'gemma4:latest',
+  selectedModel: 'llama.cpp/gemma-4-E4B-it.Q4_K_M',
   systemPrompt: 'You are Ghost AI.',
   suggestReplyPrompt: '{{transcript}}',
   opacity: 0.9,
@@ -23,7 +22,7 @@ describe('useTranscriptContext', () => {
   it('should return the transcript verbatim while it is short', () => {
     const { result } = renderHook(() => useTranscriptContext('A: hello\nYou: hi', settings, true))
     expect(result.current.getContext()).toBe('A: hello\nYou: hi')
-    expect(window.ghostAPI.ollamaChat).not.toHaveBeenCalled()
+    expect(window.ghostAPI.chat).not.toHaveBeenCalled()
   })
 
   it('should return empty context for an empty transcript', () => {
@@ -32,7 +31,7 @@ describe('useTranscriptContext', () => {
   })
 
   it('should summarize the older part once the transcript outgrows its share', async () => {
-    window.ghostAPI.ollamaChat = vi.fn().mockResolvedValue({
+    window.ghostAPI.chat = vi.fn().mockResolvedValue({
       success: true,
       message: { role: 'assistant', content: '- A walked through the project plan' },
     })
@@ -41,7 +40,7 @@ describe('useTranscriptContext', () => {
 
     await waitFor(() => expect(result.current.summary).toBe('- A walked through the project plan'))
 
-    const call = (window.ghostAPI.ollamaChat as any).mock.calls[0][0]
+    const call = (window.ghostAPI.chat as any).mock.calls[0][0]
     expect(call.options).toEqual({ num_ctx: 4096 })
     expect(call.think).toBe(false) // background summary never waits on reasoning
     expect(call.messages[1].content).toContain('sentence number 0 ')
@@ -55,14 +54,14 @@ describe('useTranscriptContext', () => {
 
   it('should not summarize while disconnected', () => {
     renderHook(() => useTranscriptContext(longTranscript(150), settings, false))
-    expect(window.ghostAPI.ollamaChat).not.toHaveBeenCalled()
+    expect(window.ghostAPI.chat).not.toHaveBeenCalled()
   })
 
   it('should still cap the verbatim context when summarization fails', async () => {
-    window.ghostAPI.ollamaChat = vi.fn().mockResolvedValue({ success: false, error: 'busy' })
+    window.ghostAPI.chat = vi.fn().mockResolvedValue({ success: false, error: 'busy' })
     const transcript = longTranscript(400)
     const { result } = renderHook(() => useTranscriptContext(transcript, settings, true))
-    await waitFor(() => expect(window.ghostAPI.ollamaChat).toHaveBeenCalled())
+    await waitFor(() => expect(window.ghostAPI.chat).toHaveBeenCalled())
 
     const ctx = result.current.getContext()
     expect(ctx.length).toBeLessThan(transcript.length / 2)
@@ -70,7 +69,7 @@ describe('useTranscriptContext', () => {
   })
 
   it('should drop the summary when the transcript is cleared', async () => {
-    window.ghostAPI.ollamaChat = vi.fn().mockResolvedValue({
+    window.ghostAPI.chat = vi.fn().mockResolvedValue({
       success: true,
       message: { role: 'assistant', content: '- old meeting summary' },
     })

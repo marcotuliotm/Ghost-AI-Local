@@ -1,7 +1,6 @@
 //! Documents for retrieval: reading the files the user picks (text of PDFs,
-//! .txt / .md as UTF-8) and keeping the index file. Chunking, embeddings and
-//! ranking stay in TypeScript (`src/platform/tauriDocuments.ts` with
-//! `src/lib/rag.ts`), as in the Electron version.
+//! .txt / .md as UTF-8) and writing the index file. Chunking, the index and
+//! keyword search are in `documents.rs`.
 
 use std::fs;
 use std::path::Path;
