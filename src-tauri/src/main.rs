@@ -520,10 +520,16 @@ fn audio_start(app: AppHandle, state: State<'_, AppState>, source: Source, langu
     let target: Arc<OnceLock<Arc<Pipeline>>> = Arc::default();
     let feed = target.clone();
     let last_audio = Arc::new(Mutex::new(Instant::now()));
+    let last_sound = Arc::new(Mutex::new(Instant::now()));
     let heard = last_audio.clone();
+    let sounded = last_sound.clone();
     let on_audio: ghost_ai::capture::AudioSink = Arc::new(move |channel, samples| {
         if channel == ghost_ai::listen::Channel::Mic {
-            *heard.lock().unwrap() = Instant::now();
+            let now = Instant::now();
+            *heard.lock().unwrap() = now;
+            if !is_digital_silence(&samples) {
+                *sounded.lock().unwrap() = now;
+            }
         }
         if let Some(p) = feed.get() {
             p.feed(channel, &samples)
@@ -538,6 +544,7 @@ fn audio_start(app: AppHandle, state: State<'_, AppState>, source: Source, langu
         busy: AtomicBool::new(false),
         recent: Mutex::new(Vec::new()),
         last_audio,
+        last_sound,
     });
     let capture = start_capture(&restart)?;
     let pipeline = Pipeline::start(
@@ -560,6 +567,8 @@ fn audio_start(app: AppHandle, state: State<'_, AppState>, source: Source, langu
 /// is restarted too. System audio relies on ScreenCaptureKit's stop error.
 /// Ends with the recording.
 fn watch_capture(restart: Arc<Restart>) {
+    let started = Instant::now();
+    let mut warned_silent = false;
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(2));
         let still_recording = {
@@ -574,6 +583,16 @@ fn watch_capture(restart: Arc<Restart>) {
         if quiet > AUDIO_TIMEOUT && !restart.busy.load(Ordering::SeqCst) {
             *restart.last_audio.lock().unwrap() = Instant::now();
             schedule_restart(&restart, "Audio stopped arriving".into());
+        }
+        // Audio arrives but every sample has been exactly zero since the
+        // recording started: what macOS delivers without the Microphone
+        // permission (or a muted device). Once per recording, and never after
+        // the mic delivered real sound (then the permission is fine).
+        let last_sound = *restart.last_sound.lock().unwrap();
+        let ever_sounded = last_sound > started;
+        if !warned_silent && !ever_sounded && quiet < AUDIO_TIMEOUT && started.elapsed() > SILENT_MIC_WARNING {
+            warned_silent = true;
+            (restart.sink)(ListenEvent::Error { message: SILENT_MIC_MESSAGE.into() });
         }
     });
 }
@@ -592,10 +611,19 @@ struct Restart {
     recent: Mutex<Vec<Instant>>,
     /// When the microphone last delivered audio
     last_audio: Arc<Mutex<Instant>>,
+    /// When the microphone last delivered a sample that isn't exactly zero
+    last_sound: Arc<Mutex<Instant>>,
 }
 
 const RESTARTS_PER_MINUTE: usize = 3;
 const AUDIO_TIMEOUT: Duration = Duration::from_secs(5);
+const SILENT_MIC_WARNING: Duration = Duration::from_secs(4);
+const SILENT_MIC_MESSAGE: &str = "The microphone is sending only silence. Check that Ghost AI is allowed in System Settings > Privacy & Security > Microphone, and the input device in Sound settings.";
+
+/// A real microphone always has some noise; exact zeros mean no signal at all
+fn is_digital_silence(samples: &[f32]) -> bool {
+    samples.iter().all(|&s| s == 0.0)
+}
 
 fn start_capture(restart: &Arc<Restart>) -> Result<Capture, String> {
     let r = restart.clone();

@@ -55,6 +55,25 @@ describe('native audio pipeline (Tauri)', () => {
     expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled()
   })
 
+  it('asks for the microphone before a Mic or Both recording and stops when denied', async () => {
+    window.ghostAPI.requestMicPermission = vi.fn().mockResolvedValue({ granted: false })
+    render(<AudioCapture {...props} />)
+    fireEvent.click(await screen.findByText('Mic'))
+    fireEvent.click(await screen.findByTitle(/Transcribe/))
+    expect(await screen.findByText(/Microphone permission denied/)).toBeInTheDocument()
+    expect(window.ghostAPI.requestMicPermission).toHaveBeenCalled()
+    expect(native.start).not.toHaveBeenCalled()
+  })
+
+  it('does not ask for the microphone for System audio', async () => {
+    window.ghostAPI.requestMicPermission = vi.fn().mockResolvedValue({ granted: false })
+    render(<AudioCapture {...props} />)
+    fireEvent.click(await screen.findByText('System'))
+    fireEvent.click(await screen.findByTitle(/Transcribe/))
+    await waitFor(() => expect(native.start).toHaveBeenCalled())
+    expect(window.ghostAPI.requestMicPermission).not.toHaveBeenCalled()
+  })
+
   it('shows transcribed segments without running Whisper in the renderer', async () => {
     render(<AudioCapture {...props} />)
     fireEvent.click(await screen.findByText('Mic'))

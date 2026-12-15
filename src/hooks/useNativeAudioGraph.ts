@@ -17,6 +17,20 @@ export function levelFromRms(rms: number): number {
   return Math.min(1, Math.sqrt(Math.max(0, rms)) * 2)
 }
 
+export const MIC_PERMISSION_DENIED =
+  'Microphone permission denied. Allow Ghost AI in System Settings > Privacy & Security > Microphone, then try again.'
+
+// macOS doesn't fail a capture without the Microphone permission — it
+// delivers silence — so ask first (the prompt shows the first time).
+async function micAllowed(): Promise<boolean> {
+  try {
+    return (await window.ghostAPI.requestMicPermission()).granted !== false
+  } catch {
+    // The query itself failed; let the capture decide
+    return true
+  }
+}
+
 /**
  * useAudioGraph's counterpart on Tauri: the app process captures the mic /
  * system audio (ScreenCaptureKit), cuts phrases and transcribes them with
@@ -71,6 +85,7 @@ export function useNativeAudioGraph(api: NativeAudioAPI, { onSegment, maxSegment
     setStatus('requesting')
     const { maxSegmentSeconds: max, whisperModel: model, language: lang } = optsRef.current
     try {
+      if (source !== 'system' && !(await micAllowed())) throw new Error(MIC_PERMISSION_DENIED)
       await api.start({ source, language: lang, model, maxSegmentSeconds: max || 10 })
       levelsRef.current = {}
       setDuration(0)

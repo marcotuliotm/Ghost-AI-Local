@@ -298,6 +298,8 @@ Notes are generated through the normal streaming `sendMessage` so they appear in
 
 **Restarts:** a dropped capture restarts by itself without clearing the transcript, Auto or the duration (`schedule_restart` in `main.rs`): on a capture error (ScreenCaptureKit stops streams, e.g. after ~20 minutes) or when the mic delivers nothing for 5 s; at most 3 a minute.
 
+**Microphone permission:** macOS doesn't fail a capture without the Microphone permission — it delivers exact zeros. So `useNativeAudioGraph.start` calls `requestMicPermission` before a Mic/Both recording (the prompt shows the first time; denied stops with an error), and `watch_capture` emits a warning `listen-event` once if the mic has sent only exact zeros for 4 s since the recording started (never after it delivered real sound).
+
 ### Whisper model and language selection
 `settings.whisperModel` picks one of `WHISPER_MODELS` (`src/lib/whisper.ts`: tiny/base/small, each multilingual or `.en`; ggml downloads of ~78 MB / ~148 MB / ~488 MB from huggingface.co into `<app data>/whisper-models`). `whisper_load` only accepts ids from that list and keeps one model loaded; progress goes out on `whisper-progress`. Transcription runs in Rust (whisper.cpp, compiled by `build.rs` against llama.cpp's ggml — linking whisper.cpp's own ggml next to llama.cpp's fails with duplicate symbols — so both share one Metal backend). `.en` models ignore the language; `'auto'` detects per phrase.
 
@@ -405,7 +407,7 @@ Defaults (all configurable in Settings > Shortcuts; see "Configurable global sho
 
 ## Testing
 
-The project has a Vitest test suite (`npm test`). Currently **574 tests** across 45 test files under `src/__tests__/`.
+The project has a Vitest test suite (`npm test`). Currently **576 tests** across 45 test files under `src/__tests__/`.
 
 ### Running tests
 
