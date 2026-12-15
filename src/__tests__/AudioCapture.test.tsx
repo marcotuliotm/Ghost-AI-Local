@@ -287,7 +287,23 @@ describe('AudioCapture', () => {
     it('should load the Whisper model chosen in Settings', async () => {
       window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'idle' })
       render(<AudioCapture {...defaultProps} settings={{ ...defaultProps.settings, whisperModel: 'onnx-community/whisper-small' }} />)
-      await waitFor(() => expect(window.ghostAPI.whisperLoad).toHaveBeenCalledWith('onnx-community/whisper-small'))
+      await waitFor(() => expect(window.ghostAPI.whisperLoad).toHaveBeenCalledWith('onnx-community/whisper-small', false))
+    })
+
+    it('should ask before downloading a missing Whisper model', async () => {
+      window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'idle' })
+      window.ghostAPI.whisperLoad = vi.fn()
+        .mockResolvedValueOnce({ status: 'missing', model: 'onnx-community/whisper-base' })
+        .mockResolvedValueOnce({ status: 'ready', model: 'onnx-community/whisper-base' })
+      render(<AudioCapture {...defaultProps} settings={{ ...defaultProps.settings, whisperModel: 'onnx-community/whisper-base' }} />)
+
+      const download = await screen.findByText('Download')
+      expect(screen.getByText(/isn't downloaded/)).toBeInTheDocument()
+      expect(window.ghostAPI.whisperLoad).toHaveBeenCalledTimes(1)
+      expect(window.ghostAPI.whisperLoad).toHaveBeenCalledWith('onnx-community/whisper-base', false)
+
+      fireEvent.click(download)
+      await waitFor(() => expect(window.ghostAPI.whisperLoad).toHaveBeenLastCalledWith('onnx-community/whisper-base', true))
     })
 
     it('should not load Whisper until allowed', async () => {
@@ -327,7 +343,7 @@ describe('AudioCapture', () => {
         expect(window.ghostAPI.whisperLoad).not.toHaveBeenCalledWith('onnx-community/whisper-base')
 
         fireEvent.click(screen.getByTitle('Stop'))
-        await waitFor(() => expect(window.ghostAPI.whisperLoad).toHaveBeenCalledWith('onnx-community/whisper-base'))
+        await waitFor(() => expect(window.ghostAPI.whisperLoad).toHaveBeenCalledWith('onnx-community/whisper-base', false))
       } finally {
         restore()
       }

@@ -111,6 +111,54 @@ describe('useWhisper', () => {
     })
   })
 
+  describe('downloads only on request', () => {
+    it('should report a missing model without downloading it', async () => {
+      window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'idle' })
+      window.ghostAPI.whisperLoad = vi.fn().mockResolvedValue({ status: 'missing', model: 'onnx-community/whisper-base' })
+      const { result } = renderHook(() => useWhisper('onnx-community/whisper-base'))
+
+      await act(async () => {
+        await result.current.loadModel()
+      })
+
+      expect(window.ghostAPI.whisperLoad).toHaveBeenCalledTimes(1)
+      expect(window.ghostAPI.whisperLoad).toHaveBeenCalledWith('onnx-community/whisper-base', false)
+      expect(result.current.status).toBe('missing')
+      expect(result.current.needsReload).toBe(false)
+    })
+
+    it('should download only through downloadModel', async () => {
+      window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'idle' })
+      window.ghostAPI.whisperLoad = vi.fn()
+        .mockResolvedValueOnce({ status: 'missing', model: 'onnx-community/whisper-base' })
+        .mockResolvedValueOnce({ status: 'ready', model: 'onnx-community/whisper-base' })
+      const { result } = renderHook(() => useWhisper('onnx-community/whisper-base'))
+
+      await act(async () => {
+        await result.current.loadModel()
+      })
+      await act(async () => {
+        await result.current.downloadModel()
+      })
+
+      expect(window.ghostAPI.whisperLoad).toHaveBeenLastCalledWith('onnx-community/whisper-base', true)
+      expect(result.current.status).toBe('ready')
+    })
+
+    it('should check again when another model is selected while one is missing', async () => {
+      window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'idle' })
+      window.ghostAPI.whisperLoad = vi.fn().mockResolvedValue({ status: 'missing', model: 'onnx-community/whisper-base' })
+      const { result, rerender } = renderHook(({ model }) => useWhisper(model), { initialProps: { model: 'onnx-community/whisper-base' } })
+
+      await act(async () => {
+        await result.current.loadModel()
+      })
+      rerender({ model: 'onnx-community/whisper-tiny' })
+
+      expect(result.current.needsReload).toBe(true)
+    })
+  })
+
   describe('transcribe', () => {
     it('should return transcribed text on success', async () => {
       window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready' })
@@ -232,7 +280,7 @@ describe('useWhisper', () => {
       await act(async () => {
         await result.current.loadModel()
       })
-      expect(window.ghostAPI.whisperLoad).toHaveBeenCalledWith('onnx-community/whisper-small')
+      expect(window.ghostAPI.whisperLoad).toHaveBeenCalledWith('onnx-community/whisper-small', false)
       expect(result.current.loadedModel).toBe('onnx-community/whisper-small')
       expect(result.current.needsReload).toBe(false)
     })
@@ -273,7 +321,7 @@ describe('useWhisper', () => {
       await act(async () => {
         await result.current.loadModel()
       })
-      expect(window.ghostAPI.whisperLoad).toHaveBeenCalledWith('onnx-community/whisper-base')
+      expect(window.ghostAPI.whisperLoad).toHaveBeenCalledWith('onnx-community/whisper-base', false)
       expect(result.current.needsReload).toBe(false)
     })
 

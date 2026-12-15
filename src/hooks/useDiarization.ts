@@ -2,7 +2,8 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import { DEFAULT_SPEAKER_THRESHOLD, SpeakerClusterer } from '../lib/diarization'
 import type { Channel } from './useTranscriptionQueue'
 
-type EmbedStatus = 'idle' | 'loading' | 'ready' | 'error'
+// 'missing': not downloaded; only loadEmbed(true) (a user's click) fetches it
+type EmbedStatus = 'idle' | 'loading' | 'ready' | 'error' | 'missing'
 
 /**
  * Speakers mode (hybrid diarization): the mic channel is "You"; system-audio
@@ -39,20 +40,23 @@ export function useDiarization(speakerThreshold: number | undefined) {
     })
   }, [])
 
-  const loadEmbed = useCallback(async () => {
+  // `allowDownload` only from a click on Download / Retry
+  const loadEmbed = useCallback(async (allowDownload = false) => {
     if (embedStatus === 'ready' || embedStatus === 'loading') return
     setEmbedStatus('loading')
     setEmbedProgress(0)
     try {
-      const r = await window.ghostAPI.embedLoad()
+      const r = await window.ghostAPI.embedLoad(allowDownload)
       if (r.status === 'ready') setEmbedStatus('ready')
+      else if (r.status === 'missing') setEmbedStatus('missing')
       else if (r.status === 'error') setEmbedStatus('error')
     } catch {
       setEmbedStatus('error')
     }
   }, [embedStatus])
 
-  // When diarization is turned on, preload the speaker-embedding model
+  // When diarization is turned on, load the speaker-embedding model if it is
+  // already downloaded (a missing one waits for the user's Download)
   useEffect(() => {
     if (enabled && embedStatus === 'idle') loadEmbed()
   }, [enabled, embedStatus, loadEmbed])

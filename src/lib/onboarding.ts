@@ -10,7 +10,7 @@ export interface SetupState {
   builtInModelCount?: number
   micStatus: PermissionStatus
   screenStatus: PermissionStatus
-  whisperStatus: 'idle' | 'loading' | 'ready' | 'error'
+  whisperStatus: 'idle' | 'loading' | 'ready' | 'error' | 'missing'
 }
 
 export type StepId = 'ollama' | 'model' | 'microphone' | 'screen' | 'whisper'

@@ -20,7 +20,7 @@ import {
 import { EchoFilter } from '../lib/echo'
 import { isQuestion, QUESTION_COOLDOWN_MS } from '../lib/questions'
 import { transcriptTail } from '../lib/context'
-import { DEFAULT_TRANSCRIPTION_LANGUAGE, DEFAULT_WHISPER_MODEL } from '../lib/whisper'
+import { DEFAULT_TRANSCRIPTION_LANGUAGE, DEFAULT_WHISPER_MODEL, formatModelSize, WHISPER_MODELS } from '../lib/whisper'
 import { fileStamp, suggestFilename } from '../lib/filename'
 
 interface AudioCaptureProps {
@@ -120,7 +120,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   const stickToBottomRef = useRef(true)
 
   const {
-    status: whisperStatus, progress, progressMessage, error: whisperError, needsReload, loadModel, transcribe,
+    status: whisperStatus, progress, progressMessage, error: whisperError, needsReload, loadModel, downloadModel, transcribe,
   } = useWhisper(settings.whisperModel, settings.transcriptionLanguage)
   const diarization = useDiarization(settings.speakerThreshold)
   const { enabled: diarize, setEnabled: setDiarize, embedStatus, embedProgress, loadEmbed, merge: mergeSpeaker } = diarization
@@ -203,6 +203,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   const isCapturing = status === 'listening' || status === 'requesting'
 
   // Load Whisper on mount, and reload when the model is changed in Settings
+  // (never downloads: a missing model waits for the Download button)
   useEffect(() => {
     if (!canLoadWhisper) return
     if (whisperStatus === 'idle' || (needsReload && !isCapturing)) {
@@ -349,6 +350,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   }
 
   const whisperReady = whisperStatus === 'ready'
+  const whisperModelInfo = WHISPER_MODELS.find(m => m.id === settings.whisperModel)
   const whisperLoading = whisperStatus === 'loading'
   const hasTranscript = segments.length > 0
   const hearsOtherSide = audioSource !== 'mic'
@@ -391,8 +393,20 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
       {whisperStatus === 'error' && (
         <div className="flex items-center gap-2">
           <span className="text-subhead text-ghost-error">Whisper: {whisperError}</span>
-          <button onClick={loadModel} className="text-subhead text-ghost-accent hover:underline">
+          <button onClick={downloadModel} className="text-subhead text-ghost-accent hover:underline">
             Retry
+          </button>
+        </div>
+      )}
+
+      {/* Whisper model not downloaded: only the user's click downloads it */}
+      {whisperStatus === 'missing' && (
+        <div className="flex items-center gap-2">
+          <span className="text-subhead text-ghost-text-muted">
+            Speech-to-text model ({formatModelSize(whisperModelInfo?.sizeMB ?? 0)}) isn't downloaded.
+          </span>
+          <button onClick={downloadModel} className="text-subhead text-ghost-accent hover:underline">
+            Download
           </button>
         </div>
       )}
@@ -420,10 +434,16 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
           </div>
         </div>
       )}
+      {diarize && embedStatus === 'missing' && (
+        <div className="flex items-center gap-2">
+          <span className="text-subhead text-ghost-text-muted">Speaker model (~400 MB) isn't downloaded. Using You/Other.</span>
+          <button onClick={() => loadEmbed(true)} className="text-subhead text-ghost-accent hover:underline">Download</button>
+        </div>
+      )}
       {diarize && embedStatus === 'error' && (
         <div className="flex items-center gap-2">
           <span className="text-subhead text-ghost-warning">Speaker model failed to load. Falling back to You/Other.</span>
-          <button onClick={loadEmbed} className="text-subhead text-ghost-accent hover:underline">Retry</button>
+          <button onClick={() => loadEmbed(true)} className="text-subhead text-ghost-accent hover:underline">Retry</button>
         </div>
       )}
 

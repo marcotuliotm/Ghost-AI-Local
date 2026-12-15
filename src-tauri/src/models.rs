@@ -63,6 +63,41 @@ pub const CATALOG: &[CatalogModel] = &[
 
 const PARTIAL: &str = ".download";
 
+/// Model files come from huggingface.co, which redirects the bytes to its own
+/// storage (cdn-lfs*.hf.co, cas-bridge.xethub.hf.co…). Only HTTPS to these
+/// hosts is allowed, for the first request and for every redirect.
+pub fn is_download_host(url: &url::Url) -> bool {
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    if url.port().is_some_and(|p| p != 443) {
+        return false;
+    }
+    let Some(url::Host::Domain(host)) = url.host() else { return false };
+    let host = host.to_ascii_lowercase();
+    host == "huggingface.co" || host.ends_with(".huggingface.co") || host == "hf.co" || host.ends_with(".hf.co")
+}
+
+fn download_client() -> Result<reqwest::blocking::Client, String> {
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            attempt.error("too many redirects")
+        } else if is_download_host(attempt.url()) {
+            attempt.follow()
+        } else {
+            attempt.error("Downloads come only from huggingface.co")
+        }
+    });
+    reqwest::blocking::Client::builder()
+        .redirect(policy)
+        .referer(false)
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(20))
+        .timeout(None)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
 /// Folders searched for GGUFs: this app's own (downloads go there), then the
 /// Electron app's built-in engine folder, so its models are reused as-is.
 pub fn model_dirs(own: &Path) -> Vec<PathBuf> {
@@ -178,7 +213,7 @@ pub fn download_file(
     cancel: &AtomicBool,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
-    if !url.starts_with("https://huggingface.co/") {
+    if !url.starts_with("https://huggingface.co/") || !url::Url::parse(url).is_ok_and(|u| is_download_host(&u)) {
         return Err("Downloads come only from huggingface.co".into());
     }
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -192,11 +227,7 @@ pub fn download_file(
         offset = 0;
     }
 
-    let client = reqwest::blocking::Client::builder()
-        .connect_timeout(Duration::from_secs(20))
-        .timeout(None)
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = download_client()?;
     let mut request = client.get(url);
     if offset > 0 {
         request = request.header("Range", format!("bytes={offset}-"));
@@ -252,6 +283,33 @@ pub fn download_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn downloads_and_redirects_stay_on_hugging_face() {
+        let ok = |s: &str| is_download_host(&url::Url::parse(s).unwrap());
+        for good in [
+            "https://huggingface.co/giladgd/gemma-4-E2B-it-GGUF/resolve/main/x.gguf",
+            "https://cdn-lfs.huggingface.co/repos/x",
+            "https://cdn-lfs-us-1.hf.co/repos/x",
+            "https://cas-bridge.xethub.hf.co/xet-bridge-us/x",
+        ] {
+            assert!(ok(good), "{good}");
+        }
+        for bad in [
+            "http://huggingface.co/x",
+            "https://huggingface.co.evil.com/x",
+            "https://evilhf.co/x",
+            "https://example.com/x",
+            "https://user:pw@huggingface.co/x",
+            "https://huggingface.co:8443/x",
+            "https://127.0.0.1/x",
+        ] {
+            assert!(!ok(bad), "{bad}");
+        }
+        let cancel = AtomicBool::new(false);
+        let err = download_file("https://example.com/x.gguf", "x.gguf", 1, &std::env::temp_dir(), &cancel, |_, _| {}).unwrap_err();
+        assert!(err.contains("huggingface.co"));
+    }
 
     #[test]
     fn file_names_cannot_leave_the_folders() {

@@ -85,7 +85,7 @@ describe('Tauri ghostAPI: desktop features', () => {
   it('loads the speaker model in the app process and forwards its progress', async () => {
     invoke.mockResolvedValue({ status: 'ready' })
     expect(await tauriGhostAPI.embedLoad()).toEqual({ status: 'ready' })
-    expect(invoke).toHaveBeenCalledWith('speaker_load')
+    expect(invoke).toHaveBeenCalledWith('speaker_load', { allowDownload: false })
     await tauriGhostAPI.embedStatus()
     expect(invoke).toHaveBeenCalledWith('speaker_status')
 

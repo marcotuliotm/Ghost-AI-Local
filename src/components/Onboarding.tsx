@@ -177,7 +177,18 @@ export function Onboarding({ isConnected, ollamaConnected = isConnected, connect
               </div>
             </div>
           )}
-          {whisper.status === 'error' && <Hint error>{whisper.error}</Hint>}
+          {whisper.status === 'missing' && (
+            <div className="mt-1 flex items-center gap-2">
+              <Hint>Not downloaded yet. It comes from huggingface.co, once.</Hint>
+              <Action onClick={whisper.downloadModel}>Download</Action>
+            </div>
+          )}
+          {whisper.status === 'error' && (
+            <div className="mt-1 flex items-center gap-2">
+              <Hint error>{whisper.error}</Hint>
+              <Action onClick={whisper.downloadModel}>Retry</Action>
+            </div>
+          )}
           {whisper.status === 'ready' && <Hint>Ready. Larger models are more accurate but slower.</Hint>}
         </Step>
       </div>
