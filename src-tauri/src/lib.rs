@@ -10,6 +10,7 @@ pub mod legacy;
 pub mod listen;
 #[cfg(target_os = "macos")]
 pub mod macos;
+pub mod markdown;
 pub mod models;
 pub mod screen;
 pub mod segmenter;

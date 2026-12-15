@@ -40,7 +40,7 @@ Ghost-AI-Local/
 │   │   ├── DocumentsPanel.tsx # Documents for retrieval: add / on-off / remove
 │   │   ├── HistoryPanel.tsx  # Saved sessions: Save sessions toggle, search, open, Export .md, delete, Import (Electron sessions)
 │   │   ├── CompactView.tsx   # Compact mode card: latest suggestion, click-through, drag/expand toolbar
-│   │   ├── Markdown.tsx      # Reply rendering: GFM + highlighted code, no links/images/HTML
+│   │   ├── Markdown.tsx      # Reply rendering: shows the HTML markdown.rs builds, code-block copy buttons
 │   │   ├── MessageBubble.tsx # Chat message: Markdown reply, collapsible reasoning, copy, Save .md on meeting notes
 │   │   ├── BuiltInModels.tsx # Built-in engine: Gemma 4 catalog, download progress/cancel, Use, Delete, Add image support
 │   │   ├── Onboarding.tsx    # First-run setup: Gemma 4 download, mic / Screen Recording, Whisper download
@@ -79,7 +79,7 @@ Ghost-AI-Local/
 │   ├── src/macos.rs          # NSWindow calls, pointer, permissions, ScreenCaptureKit screenshot
 │   ├── src/engine.rs, gemma.rs, models.rs   # In-process Gemma 4, prompt format/reasoning parser, catalog + downloads
 │   ├── src/capture.rs, segmenter.rs, listen.rs, whisper.rs, speaker.rs, diarize.rs # Audio → phrases → text → speaker / echo / question
-│   ├── src/vault.rs, legacy.rs, docs.rs, documents.rs, navigation.rs, screen.rs, geometry.rs
+│   ├── src/vault.rs, legacy.rs, docs.rs, documents.rs, markdown.rs, navigation.rs, screen.rs, geometry.rs
 │   ├── src/bin/listen.rs, bench.rs # Headless checks (capture + Whisper + speakers; Gemma benchmark)
 │   ├── whisper.cpp/          # Vendored whisper.cpp + C shim
 │   ├── build.rs              # whisper.cpp against llama.cpp's ggml; macOS link fixes (Swift libs, libclang_rt)
@@ -149,6 +149,7 @@ Commands (`invoke`, registered in `src-tauri/src/main.rs`):
 | `speaker_load` / `speaker_status` | Speaker model (reuses the Electron download). Downloads (with `embed-progress`) only with `allowDownload: true`; otherwise `missing` |
 | `audio_start` / `audio_stop` | Capture + transcription + labels; phrases and status on `listen-event` |
 | `speakers_set` / `speakers_merge` / `transcript_reset` | Speakers mode on/off and threshold; fold one speaker's voice into another; forget speakers and echo memory (Clear) |
+| `markdown_render` | A reply as safe HTML (`markdown.rs`) |
 | `save_text_file` | Native save dialog + write (.txt / .md) |
 | `copy_text` | Native clipboard |
 | `sessions_status` / `sessions_save` / `sessions_search` / `sessions_get` / `sessions_markdown` / `sessions_delete` / `sessions_delete_all` | Session history (`sessions.rs`: sanitizing, deleted-this-run ids, search, Markdown export) over the encrypted files (`vault.rs`) |
@@ -243,7 +244,7 @@ Every streaming request gets a `requestId` (`useGhostAI.startRequest`). Chunks (
 **Reasoning needs room in the window.** The thinking is generated into the same `num_ctx` as the prompt, and generation simply *stops* at `num_ctx` (`doneReason: "length"`). Measured: a transcript summary took ~3,200 reasoning tokens; with a 5,000-token prompt (history full of earlier summaries) in an 8,192 window the reply came back **empty**. So when `isReasoningActive` (setting on and the model has the `thinking` capability — unknown capabilities count as reasoning) `promptBudget(contextLength, true)` reserves up to half the window (max `REASONING_REPLY_RESERVE` = 4096) instead of a quarter (max 2048); `useTranscriptContext` and the notes request use the same budget. If a reply still ends with `doneReason: "length"` and no content, `useGhostAI` asks again with `think: false` (keeping the reasoning shown) and the reply carries a `notice`; a partial answer cut by the window gets a "Cut off" notice. Summarize / Summary PT are `standalone` (transcript only), so repeated summaries don't pile up in their own prompts.
 
 ### Markdown replies
-Assistant replies render through `Markdown.tsx` (`react-markdown` + `remark-gfm` + `rehype-highlight`; styles in `globals.css` under `.response-content`). For the zero-network rule nothing in a reply may load or navigate: raw HTML stays disabled (react-markdown default — do not add `rehype-raw`), links render as text with the URL as a tooltip, and images become `[image: alt]`. Code blocks get a copy button. User messages stay plain text.
+Assistant replies render through `Markdown.tsx`, which shows HTML built in Rust: `markdown_render` (`src-tauri/src/markdown.rs`, `pulldown-cmark` with tables, task lists and strikethrough, plus a small highlighter that emits `hljs-*` classes for keywords, strings, numbers and comments; styles in `globals.css` under `.response-content`). For the zero-network rule nothing in a reply may load or navigate: raw HTML is shown as text, links render as a dotted span with the URL as a tooltip, and images become `[image: alt]` — the output never holds `<a>`, `<img>` or `<script>` (tested in Rust), and the CSP blocks inline scripts anyway. While a reply streams, one render is in flight at a time and the newest text is rendered when it returns; until the first HTML arrives the text shows as plain text. Code blocks get a copy button (`data-copy-code`, handled by a click listener in `Markdown.tsx`). Tailwind scans `markdown.rs` for the classes it writes. User messages stay plain text.
 
 ### Built-in engine (llama.cpp)
 The only model source. Settings > "Built-in engine (llama.cpp)" (and the onboarding model step) download Gemma 4 GGUFs (`LLAMACPP_CATALOG` in `src/lib/llamacpp.ts`: E2B / E4B / 12B, Q4_K_M, exact byte sizes) from huggingface.co into `<app data>/llm-models` (`models.rs`: resumable via HTTP Range into a `.download` file, size verified before the rename, one download per model; the old Electron app's folder is also searched, so its downloads are reused). Each model's vision projector (`mmproj/<model>.mmproj.Q8_0.gguf`) downloads with it, or later via "Add image support" when `LlamaCppInstalledModel.vision` is false. Downloaded models are named with the `llama.cpp/` prefix (`llama.cpp/gemma-4-E4B-it.Q4_K_M`, shown as "Gemma 4 E4B (built-in)" by `modelDisplayName`); `chat` / `chatStream` refuse any other name. `modelStatus` lists the downloaded models and reports `connected` when there is at least one. Ollama was removed (2026-12): an Ollama model name in old settings is reset to the default by `mergeSettings`, and the `ollamaBaseUrl` / `embeddingModel` settings are dropped.
@@ -403,7 +404,7 @@ Defaults (all configurable in Settings > Shortcuts; see "Configurable global sho
 
 ## Testing
 
-The project has a Vitest test suite (`npm test`). Currently **492 tests** across 38 test files under `src/__tests__/`.
+The project has a Vitest test suite (`npm test`). Currently **493 tests** across 38 test files under `src/__tests__/`.
 
 ### Running tests
 
@@ -419,7 +420,7 @@ Some Rust tests use real models when env vars point at them (e.g. `GHOST_SPEAKER
 
 - **Framework**: Vitest + React Testing Library + `@testing-library/jest-dom`
 - **`window.ghostAPI` mock**: defined in `src/__tests__/setup.ts` (all `GhostAPI` methods are vi.fn()), re-created before each test via `beforeEach`. When adding new methods to `GhostAPI`, add a matching `vi.fn()` mock to `setup.ts`.
-- **Tauri APIs**: components and hooks are tested through `window.ghostAPI` mocks; the adapter (`src/platform/*.ts`) is tested with `@tauri-apps/api` mocked (`tauriPlatform.test.tsx`, `tauriStores.test.ts`).
+- **Tauri APIs**: components and hooks are tested through `window.ghostAPI` mocks; the adapter (`src/platform/*.ts`) is tested with `@tauri-apps/api` mocked (`tauriPlatform.test.tsx`).
 - **The engine, Whisper and the documents** live in Rust — mock their responses via `ghostAPI` mocks; Rust logic has its own unit tests.
 - **Native audio**: `setup.ts` mocks `ghostAPI.nativeAudio`; `nativeAudio().emit(segment(...))` (`fixtures.ts`) plays a phrase as Rust sends it.
 - **New components**: add a `src/__tests__/ComponentName.test.tsx` — see `MessageBubble.test.tsx` as a reference.

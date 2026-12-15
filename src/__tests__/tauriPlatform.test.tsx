@@ -69,6 +69,12 @@ describe('Tauri ghostAPI: desktop features', () => {
     expect(await tauriGhostAPI.modelStatus()).toEqual({ connected: false, models: [] })
   })
 
+  it('renders replies in Rust', async () => {
+    invoke.mockResolvedValue('<p>x</p>')
+    expect(await tauriGhostAPI.markdownRender('x')).toBe('<p>x</p>')
+    expect(invoke).toHaveBeenCalledWith('markdown_render', { text: 'x' })
+  })
+
   it('leaves documents to Rust', async () => {
     invoke.mockResolvedValue({ chunks: [] })
     await tauriGhostAPI.docsSearch({ query: 'rust', k: 4, maxTokens: 900 })

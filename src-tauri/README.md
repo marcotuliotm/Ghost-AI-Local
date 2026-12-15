@@ -73,6 +73,7 @@ which Tauri bundles.
 | `src-tauri/src/macos.rs` | NSWindow calls Tauri has no API for, pointer location, Screen Recording / microphone permission, ScreenCaptureKit screenshot |
 | `src-tauri/src/screen.rs` / `geometry.rs` | Screenshot encoding (downscale, JPEG preview, native-resolution crop); compact bounds and accelerator translation |
 | `src/platform/CropOverlay.tsx` | The crop selection page: the same app page renders it in the window labeled "crop" |
+| `src-tauri/src/markdown.rs` | Replies as safe HTML (pulldown-cmark, no links/images/raw HTML) with a small code highlighter |
 | `src-tauri/src/navigation.rs` | The pages the windows may show (the bundled app only) |
 | `src-tauri/src/engine.rs` / `gemma.rs` | In-process Gemma 4: one thread owns the model, prompt-prefix reuse, sampling, stop, idle unload; prompt format and reasoning parser |
 | `src-tauri/src/models.rs` | Gemma catalog, model folders, resumable huggingface.co downloads |

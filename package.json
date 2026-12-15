@@ -14,10 +14,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@tauri-apps/api": "2.13.0",
-    "react-markdown": "^10.1.0",
-    "rehype-highlight": "^7.0.2",
-    "remark-gfm": "^4.0.1"
+    "@tauri-apps/api": "2.13.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1",

@@ -59,6 +59,9 @@ const createMockGhostAPI = () => ({
   sessionsSearch: vi.fn().mockResolvedValue({ sessions: [] }),
   sessionsGet: vi.fn().mockResolvedValue({ session: null }),
   sessionsMarkdown: vi.fn().mockResolvedValue('# Session\n'),
+  // Rust renders replies (markdown.rs); here: the text, escaped, as one paragraph
+  markdownRender: vi.fn(async (text: string) =>
+    `<p>${String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`),
   sessionsDelete: vi.fn().mockResolvedValue({ success: true }),
   sessionsDeleteAll: vi.fn().mockResolvedValue({ success: true }),
   docsList: vi.fn().mockResolvedValue({ docs: [] }),

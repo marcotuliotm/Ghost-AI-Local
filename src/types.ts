@@ -71,6 +71,9 @@ export interface GhostAPI {
   // Whole documents when they fit `maxTokens`, otherwise the top-ranked excerpts
   docsSearch: (opts: { query: string; k?: number; maxTokens?: number }) => Promise<{ chunks: RetrievedChunk[] }>
 
+  // A reply as safe HTML (Markdown rendered in Rust: no links, images or raw HTML)
+  markdownRender: (text: string) => Promise<string>
+
   // Screenshot
   captureScreenshot: () => Promise<string | null>
   captureScreenshotCrop: () => Promise<string | null>

@@ -899,6 +899,14 @@ async fn docs_search(app: AppHandle, query: String, k: Option<usize>, max_tokens
     json!({ "chunks": chunks })
 }
 
+// --- replies ---
+
+/// A reply as safe HTML: GFM, highlighted code, no links, images or raw HTML (markdown.rs)
+#[tauri::command]
+fn markdown_render(text: String) -> String {
+    ghost_ai::markdown::render(&text)
+}
+
 // --- files, clipboard, window ---
 
 #[tauri::command]
@@ -1049,6 +1057,7 @@ fn main() {
             sessions_delete,
             sessions_delete_all,
             docs_add,
+            markdown_render,
             docs_list,
             docs_remove,
             docs_set_enabled,

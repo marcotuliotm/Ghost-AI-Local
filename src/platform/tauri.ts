@@ -172,6 +172,8 @@ export const tauriGhostAPI: GhostAPI = {
   docsSetEnabled: (id, enabled) => invoke('docs_set_enabled', { id, enabled: Boolean(enabled) }),
   docsSearch: opts => invoke('docs_search', { query: String(opts.query ?? ''), k: opts.k, maxTokens: opts.maxTokens }),
 
+  markdownRender: text => invoke<string>('markdown_render', { text: String(text ?? '') }),
+
   // The display under the pointer (ScreenCaptureKit, macOS 14+), without Ghost AI's windows
   captureScreenshot: () => invoke<string | null>('screenshot_capture'),
   captureScreenshotCrop: () => invoke<string | null>('screenshot_crop'),
