@@ -109,15 +109,18 @@ export interface GhostAPI {
 
   // Whisper (local transcription)
   // `model` is a Hugging Face id from WHISPER_MODELS; a different id than the
-  // loaded one unloads the current pipeline and loads the new one.
-  whisperLoad: (model: string) => Promise<{ status: string; model?: string; error?: string }>
+  // loaded one unloads the current pipeline and loads the new one. A model
+  // that isn't downloaded answers 'missing' (no network) unless
+  // `allowDownload` is true, which only a user's click may pass.
+  whisperLoad: (model: string, allowDownload?: boolean) => Promise<{ status: string; model?: string; error?: string }>
   // `language` is a TRANSCRIPTION_LANGUAGES id ('auto' = detect)
   whisperTranscribe: (audioBuffer: ArrayBuffer, language: string) => Promise<{ success: boolean; text?: string; error?: string }>
   whisperStatus: () => Promise<{ status: string; model?: string; error?: string }>
   onWhisperProgress: (callback: (data: { status: string; message: string; progress: number; model?: string }) => void) => () => void
 
-  // Speaker embedding (diarization)
-  embedLoad: () => Promise<{ status: string; error?: string }>
+  // Speaker embedding (diarization). Downloads only with `allowDownload`
+  // (a user's click); otherwise a missing model answers 'missing'.
+  embedLoad: (allowDownload?: boolean) => Promise<{ status: string; error?: string }>
   embedSpeaker: (audioBuffer: ArrayBuffer) => Promise<{ success: boolean; embedding?: number[]; error?: string }>
   embedStatus: () => Promise<{ status: string; error?: string }>
   onEmbedProgress: (callback: (data: { status: string; message: string; progress: number }) => void) => () => void

@@ -1,0 +1,64 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, it, expect } from 'vitest'
+
+// Zero-network rule: the UI never reaches the network itself. Everything goes
+// through Tauri's IPC; Rust only talks to a local Ollama (http.rs) and
+// downloads models from huggingface.co when the user asks (models.rs).
+
+const root = join(__dirname, '..', '..')
+const config = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'))
+
+function directives(csp: string): Map<string, string[]> {
+  return new Map(
+    csp.split(';').map(d => d.trim()).filter(Boolean).map(d => {
+      const [name, ...values] = d.split(/\s+/)
+      return [name, values] as [string, string[]]
+    }),
+  )
+}
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap(name => {
+    const path = join(dir, name)
+    if (statSync(path).isDirectory()) return name === '__tests__' ? [] : sourceFiles(path)
+    return /\.(ts|tsx)$/.test(name) ? [path] : []
+  })
+}
+
+describe('network policy', () => {
+  it('lets the production UI connect only to Tauri IPC', () => {
+    const csp = directives(config.app.security.csp)
+    expect(csp.get('default-src')).toEqual(["'none'"])
+    expect(csp.get('connect-src')).toEqual(['ipc:', 'http://ipc.localhost'])
+    expect(csp.get('script-src')).toEqual(["'self'"])
+    expect(csp.get('base-uri')).toEqual(["'none'"])
+    expect(csp.get('form-action')).toEqual(["'none'"])
+    for (const [name, values] of csp) {
+      for (const v of values) {
+        expect(v, `${name} ${v}`).not.toMatch(/^(https?:\/\/(?!ipc\.localhost)|wss?:|\*)/)
+      }
+    }
+  })
+
+  it('keeps the dev CSP on this machine', () => {
+    const csp = directives(config.app.security.devCsp)
+    for (const [name, values] of csp) {
+      for (const v of values) {
+        if (/^(https?|wss?):/.test(v)) expect(v, name).toMatch(/^(https?|wss?):\/\/(127\.0\.0\.1|ipc\.localhost)(:\d+)?$/)
+      }
+    }
+  })
+
+  it('grants the windows no plugin capabilities beyond the core ones', () => {
+    const capability = JSON.parse(readFileSync(join(root, 'src-tauri', 'capabilities', 'default.json'), 'utf8'))
+    expect(capability.permissions).toEqual(['core:default', 'core:window:allow-start-dragging'])
+    expect(capability.remote).toBeUndefined()
+  })
+
+  it('has no network API in the UI code', () => {
+    const banned = /\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|RTCPeerConnection|importScripts)\s*\(|new\s+(WebSocket|EventSource|XMLHttpRequest|RTCPeerConnection)\b|window\.open\s*\(/
+    const offenders = sourceFiles(join(root, 'src')).filter(f => banned.test(readFileSync(f, 'utf8')))
+    expect(offenders).toEqual([])
+  })
+})

@@ -153,11 +153,11 @@ Commands (`invoke`, registered in `src-tauri/src/main.rs`):
 | Command | Purpose |
 |---------|---------|
 | `settings_load` / `settings_save` | Raw stored settings object (the UI merges/validates) |
-| `local_http` / `local_http_stream` / `stream_abort` | HTTP to localhost only (Ollama): no redirects, no proxy; streamed lines on `http-line`; abort by request id (also stops `builtin_chat`) |
+| `local_http` / `local_http_stream` / `stream_abort` | HTTP to localhost only (Ollama): no redirects, no proxy, host names pinned to loopback (no DNS); only `GET /api/tags`, `GET /api/version`, `POST /api/chat`, `POST /api/embed`, and never a cloud model (`http::check_ollama`); streamed lines on `http-line`; abort by request id (also stops `builtin_chat`) |
 | `builtin_list` / `builtin_download` / `builtin_cancel` / `builtin_delete` | Built-in Gemma models: installed (with `vision`), resumable downloads from huggingface.co (`llamacpp-progress`), image-support (mmproj) downloads |
 | `builtin_chat` | In-process Gemma 4 chat (Ollama-style messages + `images`); chunks on `builtin-chunk` |
-| `whisper_load` / `whisper_status` | Load a Whisper model from `WHISPER_MODELS` (downloads with `whisper-progress`) |
-| `speaker_load` / `speaker_status` | Speaker model (download with `embed-progress`; reuses the Electron download) |
+| `whisper_load` / `whisper_status` | Load a Whisper model from `WHISPER_MODELS`. Downloads (with `whisper-progress`) only with `allowDownload: true` (the user's Download click); otherwise a missing model answers `missing` |
+| `speaker_load` / `speaker_status` | Speaker model (reuses the Electron download). Downloads (with `embed-progress`) only with `allowDownload: true`; otherwise `missing` |
 | `audio_start` / `audio_stop` | Capture + transcription; phrases and status on `listen-event` |
 | `save_text_file` | Native save dialog + write (.txt / .md) |
 | `copy_text` | Native clipboard |
@@ -329,6 +329,14 @@ The timer is an effect on `[enabled, recording, interval]`, so it stops during a
 ### Content-Security-Policy
 `src-tauri/tauri.conf.json` sets the CSP (`csp` / `devCsp`). Production: `default-src 'none'`, `script-src 'self'`, images `self data: blob:` (screenshots), and `connect-src` only Tauri's IPC (`ipc:`, `http://ipc.localhost`) — the UI never touches the network; Ollama and downloads go through Rust (`http.rs` reaches only localhost; downloads only huggingface.co). Dev adds what Vite needs on 127.0.0.1:5174. If the UI ever needs a new source, add it there deliberately.
 
+### Network policy (zero data leaving the machine)
+The app reaches the internet for one thing only: **model downloads the user asked for** (built-in Gemma, Whisper, speaker model), from huggingface.co. Enforced in Rust, not only in the UI:
+- `models.rs` `download_file`: HTTPS only, and every redirect must stay on `huggingface.co` / `*.huggingface.co` / `*.hf.co` (`is_download_host`); no Referer.
+- `whisper_load` / `speaker_load` never download unless called with `allowDownload: true`, which only a Download/Retry click passes. Nothing downloads at startup or on a settings change.
+- `http.rs`: local Ollama only, endpoint allowlist, cloud models refused (by name suffix and by `remote_host` in `/api/tags`), DNS pinned to loopback.
+- A navigation guard plugin (`main.rs` `navigation_guard`, `http::is_app_page`) keeps the windows on the app's own pages.
+- `src/__tests__/networkPolicy.test.ts` fails if the CSP gains a network source, the capabilities grow, or UI code calls `fetch`/`XMLHttpRequest`/`WebSocket`/`window.open`.
+
 ## Adding New Features
 
 ### Adding a new audio action button (e.g., "Summary PT" / "Notes" pattern)
@@ -379,8 +387,8 @@ The timer is an effect on `[enabled, recording, interval]`, so it stops during a
 ## Gotchas and Pitfalls
 
 - **`gemma3:4b` does NOT support audio input** - Audio must always be transcribed to text first via Whisper, then sent as text to Ollama.
-- **Whisper downloads the selected model on first use** (~148 MB for the default base; ~78 MB tiny, ~488 MB small, ggml) from Hugging Face, cached under `<app data>/whisper-models` after that. First launch, and the first use of a newly selected model, is slow.
-- **Speaker model (`wavlm-base-plus-sv`) downloads on first "Speakers" toggle** (~400 MB) from Hugging Face, cached under `<app data>/whisper-models` (the old Electron app's copy is reused). It runs in the app process; audio/embeddings never leave the machine. Tuning lives in the **Speaker Separation** Settings slider (`settings.speakerThreshold`): too low merges different speakers into one, too high splits one person into many.
+- **Whisper downloads the selected model only when the user clicks Download** (onboarding or the audio bar; ~148 MB for the default base; ~78 MB tiny, ~488 MB small, ggml) from Hugging Face, cached under `<app data>/whisper-models` after that. Until then `useWhisper` reports `missing`; `loadModel()` never downloads, `downloadModel()` does.
+- **Speaker model (`wavlm-base-plus-sv`) downloads only when the user clicks Download** after turning on "Speakers" (~400 MB) from Hugging Face, cached under `<app data>/whisper-models` (the old Electron app's copy is reused). It runs in the app process; audio/embeddings never leave the machine. Tuning lives in the **Speaker Separation** Settings slider (`settings.speakerThreshold`): too low merges different speakers into one, too high splits one person into many.
 - **System audio on macOS requires Screen Recording permission** (not just microphone): it's captured with ScreenCaptureKit. With `npm run dev` the permissions belong to the terminal app (quit and reopen it after granting them).
 - **Screenshots need macOS 14+** (ScreenCaptureKit's screenshot API); on 13 they fail with an error and the rest works.
 - **macOS builds with only the Command Line Tools**: `build.rs` adds their Swift libraries and `libclang_rt.osx.a` to the link, and `.cargo/config.toml` sets the deployment target to 13.0 — don't remove them. `tauri.conf.json` sets `macOSPrivateApi`, and `Cargo.toml` must declare the matching `macos-private-api` feature, or the Tauri CLI rewrites `Cargo.toml` on every run.

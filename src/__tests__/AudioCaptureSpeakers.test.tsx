@@ -61,6 +61,25 @@ async function startRecording(source: 'System' | 'Both', { speakers = true } = {
   await waitFor(() => expect(processors).toHaveLength(source === 'Both' ? 2 : 1))
 }
 
+describe('AudioCapture speaker model download', () => {
+  it('should download the speaker model only after the user clicks Download', async () => {
+    window.ghostAPI.embedLoad = vi.fn()
+      .mockResolvedValueOnce({ status: 'missing' })
+      .mockResolvedValueOnce({ status: 'ready' })
+    render(<AudioCapture onTranscription={vi.fn()} onSummarize={vi.fn()} onSummarizePT={vi.fn()} onTranscriptChange={vi.fn()} isConnected settings={settings} />)
+    fireEvent.click(await screen.findByText('System'))
+    fireEvent.click(screen.getByText('Speakers'))
+
+    const download = await screen.findByText('Download')
+    expect(window.ghostAPI.embedLoad).toHaveBeenCalledTimes(1)
+    expect(window.ghostAPI.embedLoad).toHaveBeenCalledWith(false)
+
+    fireEvent.click(download)
+    await waitFor(() => expect(window.ghostAPI.embedLoad).toHaveBeenLastCalledWith(true))
+    await waitFor(() => expect(screen.queryByText('Download')).not.toBeInTheDocument())
+  })
+})
+
 describe('AudioCapture speakers, questions and echo', () => {
   it('should label system voices A and B and let the user rename them', async () => {
     window.ghostAPI.whisperTranscribe = vi.fn()

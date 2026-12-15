@@ -380,14 +380,27 @@ fn whisper_installed(dir: &Path, model: &whisper::WhisperModel) -> bool {
     dir.join(model.file).metadata().map(|m| m.len() == model.size).unwrap_or(false)
 }
 
-/// Make the model ready: download it on first use (progress on
-/// `whisper-progress`). Each recording loads it in the capture pipeline.
+/// Make the model ready. It is downloaded (progress on `whisper-progress`)
+/// only when the user asked for it (`allow_download`, the Download button):
+/// otherwise a missing model answers `missing` and nothing touches the
+/// network. Each recording loads it in the capture pipeline.
 #[tauri::command]
-async fn whisper_load(app: AppHandle, model: String) -> Value {
+async fn whisper_load(app: AppHandle, model: String, allow_download: Option<bool>) -> Value {
     let Some(entry) = whisper::find(&model) else {
         return json!({ "status": "error", "error": "Unknown Whisper model" });
     };
     let dir = app.state::<AppState>().whisper_dir();
+    if !allow_download.unwrap_or(false) && !whisper_installed(&dir, entry) {
+        let state = app.state::<AppState>();
+        let mut w = state.whisper.lock().unwrap();
+        if w.status == "loading" {
+            return json!({ "status": "loading", "model": entry.id });
+        }
+        w.status = "missing";
+        w.error = None;
+        let _ = app.emit("whisper-progress", json!({ "status": "missing", "message": "", "progress": 0, "model": entry.id, "size": entry.size }));
+        return json!({ "status": "missing", "model": entry.id, "size": entry.size });
+    }
     {
         let state = app.state::<AppState>();
         let mut w = state.whisper.lock().unwrap();
@@ -438,25 +451,37 @@ fn embed_progress(app: &AppHandle, status: &str, message: &str, progress: f64) {
     let _ = app.emit("embed-progress", json!({ "status": status, "message": message, "progress": progress }));
 }
 
-/// Download (first use, from huggingface.co) and load the speaker model.
-/// Recordings in progress embed their next phrases with it.
+fn speaker_dirs(state: &AppState) -> (PathBuf, Vec<PathBuf>) {
+    let own = state.whisper_dir();
+    let mut dirs = vec![own.clone()];
+    dirs.extend(electron_data_dirs().into_iter().map(|d| d.join("whisper-models")));
+    (own, dirs)
+}
+
+/// Load the speaker model; it is downloaded (from huggingface.co) only when
+/// the user asked for it (`allow_download`), otherwise a missing model answers
+/// `missing` without touching the network. Recordings in progress embed their
+/// next phrases with it.
 #[tauri::command]
-async fn speaker_load(app: AppHandle) -> Value {
+async fn speaker_load(app: AppHandle, allow_download: Option<bool>) -> Value {
     {
         let state = app.state::<AppState>();
         let mut status = state.speaker_status.lock().unwrap();
         match status.0 {
             "ready" => return json!({ "status": "ready" }),
             "loading" => return json!({ "status": "loading" }),
-            _ => *status = ("loading", None),
+            _ => {}
         }
+        if !allow_download.unwrap_or(false) && speaker::find(&speaker_dirs(&state).1).is_none() {
+            *status = ("missing", None);
+            return json!({ "status": "missing", "size": speaker::SIZE });
+        }
+        *status = ("loading", None);
     }
     let a = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let state = a.state::<AppState>();
-        let own = state.whisper_dir();
-        let mut dirs = vec![own.clone()];
-        dirs.extend(electron_data_dirs().into_iter().map(|d| d.join("whisper-models")));
+        let (own, dirs) = speaker_dirs(&state);
         let path = match speaker::find(&dirs) {
             Some(p) => p,
             None => {
@@ -879,11 +904,21 @@ fn app_info(state: State<'_, AppState>) -> Value {
     })
 }
 
+/// The windows only ever show Ghost AI's own pages: any navigation elsewhere
+/// (a link, a form, a script setting `location`) is refused, so the web view
+/// can't load or send anything off this machine.
+fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("navigation-guard")
+        .on_navigation(|_, url| ghost_ai::http::is_app_page(url, cfg!(debug_assertions)))
+        .build()
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(navigation_guard())
         .manage(desktop::DesktopState::default())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
