@@ -234,7 +234,7 @@
 <section id="visao" class="reveal">
   <span class="kicker">O que é</span>
   <h2>Um overlay flutuante com IA, sempre à mão</h2>
-  <p class="lead">O Ghost AI é uma janela transparente que fica sobre qualquer aplicativo. Durante reuniões, chamadas ou entrevistas, ele captura o áudio, transcreve localmente com Whisper e gera sugestões contextuais com Ollama — tudo sem que um único byte saia do seu computador.</p>
+  <p class="lead">O Ghost AI é uma janela transparente que fica sobre qualquer aplicativo. Durante reuniões, chamadas ou entrevistas, ele captura o áudio, transcreve localmente com whisper.cpp e gera sugestões contextuais com o Gemma 4 rodando dentro do app, tudo sem que um único byte saia do seu computador.</p>
 
   <div class="mockup-wrap">
     <svg viewBox="0 0 760 460" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mockup do overlay Ghost AI">
@@ -265,7 +265,7 @@
         <text x="312" y="92" font-size="15">👻</text>
         <text x="336" y="91" fill="#e8e8f0" font-size="13" font-weight="700" font-family="sans-serif">Ghost AI</text>
         <circle cx="416" cy="86" r="4.5" fill="#4ade80"/>
-        <text x="426" y="90" fill="#4ade80" font-size="10" font-family="sans-serif">Ollama conectado</text>
+        <text x="426" y="90" fill="#4ade80" font-size="10" font-family="sans-serif">Gemma 4 · embutido</text>
         <text x="700" y="91" text-anchor="end" fill="#5a6478" font-size="12" font-family="sans-serif">📷 ⬇ ⚙ ✕</text>
         <line x1="300" y1="104" x2="710" y2="104" stroke="#2a2a40"/>
         <!-- transcrição -->
@@ -286,7 +286,7 @@
           <rect x="406" y="320" width="72" height="26" rx="13" fill="#181826" stroke="#2a2a40"/>
           <text x="442" y="337" text-anchor="middle" fill="#9a9ab0">Resumir</text>
           <rect x="486" y="320" width="88" height="26" rx="13" fill="#181826" stroke="#2a2a40"/>
-          <text x="530" y="337" text-anchor="middle" fill="#9a9ab0">Traduzir PT</text>
+          <text x="530" y="337" text-anchor="middle" fill="#9a9ab0">Notas</text>
           <rect x="582" y="320" width="56" height="26" rx="13" fill="rgba(74,222,128,0.12)" stroke="#4ade80" stroke-opacity="0.5"/>
           <text x="610" y="337" text-anchor="middle" fill="#4ade80">Auto</text>
         </g>
@@ -306,15 +306,15 @@
   <h2>Tudo o que ele faz por você</h2>
   <p class="lead">Um conjunto de ferramentas pensado para conversas ao vivo: reuniões, entrevistas, aulas e chamadas.</p>
   <div class="grid cols-3">
-    <div class="card"><div class="icon">🎙️</div><h3>Transcrição em tempo real</h3><p>Whisper local transcreve o microfone, o áudio do sistema (reuniões e chamadas) ou ambos simultaneamente, em canais separados.</p></div>
-    <div class="card"><div class="icon">🗣️</div><h3>Separação de falantes</h3><p>Modo "Speakers" identifica quem está falando: seu microfone é "Você" e o outro lado da chamada é separado por voz em Falante A / B / C — 100% on-device.</p></div>
-    <div class="card"><div class="icon">💡</div><h3>Sugestões de resposta</h3><p>O Ollama gera sugestões contextuais de resposta com base na transcrição ao vivo, com prompts personalizáveis e modo automático.</p></div>
-    <div class="card"><div class="icon">📝</div><h3>Resumos e tradução</h3><p>Resuma a conversa em tópicos com um clique ou traduza a transcrição para português brasileiro instantaneamente.</p></div>
-    <div class="card"><div class="icon">📸</div><h3>Análise de tela</h3><p>Capture a tela inteira ou uma região recortada e envie para análise da IA — útil para código, apresentações e documentos.</p></div>
-    <div class="card"><div class="icon">🪟</div><h3>Overlay flutuante</h3><p>Janela transparente sempre no topo, arrastável, com opacidade ajustável e atalhos globais de teclado (Cmd+Shift+G para mostrar/ocultar).</p></div>
-    <div class="card"><div class="icon">🔄</div><h3>Troca rápida de modelo</h3><p>Alterne entre modelos do Ollama (gemma, llama, mistral…) direto na barra de título, sem abrir as configurações.</p></div>
-    <div class="card"><div class="icon">💾</div><h3>Exportação de conversas</h3><p>Salve chats e transcrições em arquivos .txt com nomes gerados pela própria IA. Nada é persistido sem sua ação.</p></div>
-    <div class="card"><div class="icon">⌨️</div><h3>Atalhos globais</h3><p>Controle tudo pelo teclado mesmo com o app em segundo plano: capturar tela, focar o input, mostrar/ocultar overlay.</p></div>
+    <div class="card"><div class="icon">🎙️</div><h3>Transcrição ao vivo</h3><p>Microfone, áudio do sistema ou os dois, transcritos no próprio Mac pelo whisper.cpp com Metal. Escolha tiny, base ou small conforme a velocidade ou a precisão.</p></div>
+    <div class="card"><div class="icon">🗣️</div><h3>Quem disse o quê</h3><p>Um modelo local de vozes identifica Você, A, B, C. O eco dos alto-falantes é descartado, para o outro lado não ser transcrito duas vezes.</p></div>
+    <div class="card"><div class="icon">💡</div><h3>Sugestões de resposta</h3><p>Suggest reply quando você pedir, modo Auto enquanto você fala e detecção de perguntas feitas a você, com a resposta pronta em segundos.</p></div>
+    <div class="card"><div class="icon">📝</div><h3>Resumos e notas</h3><p>Summary, Summary PT e notas da reunião com decisões e próximos passos, geradas da transcrição a qualquer momento.</p></div>
+    <div class="card"><div class="icon">📸</div><h3>Análise da tela</h3><p>Capture a tela sob o cursor ou recorte uma região (Cmd+Shift+S / Cmd+Shift+X) e pergunte ao Gemma 4 sobre ela.</p></div>
+    <div class="card"><div class="icon">📎</div><h3>Seus documentos</h3><p>Adicione um CV, a pauta da reunião ou notas (PDF, DOCX, TXT, MD). Os trechos relevantes são encontrados por busca de palavras, dentro do app.</p></div>
+    <div class="card"><div class="icon">✨</div><h3>Gemma 4 embutido</h3><p>O modelo roda dentro do app pelo llama.cpp. Nenhum servidor para instalar. Escolha E2B, E4B ou 12B na barra de título.</p></div>
+    <div class="card"><div class="icon">🗂️</div><h3>Histórico de sessões</h3><p>Desligado por padrão. Quando ligado, as sessões ficam criptografadas no disco (AES-256-GCM, chave no Keychain), com busca e exportação em Markdown.</p></div>
+    <div class="card"><div class="icon">👻</div><h3>Overlay discreto</h3><p>Transparente, sempre no topo e invisível no compartilhamento de tela. Modo compacto e atalhos globais deixam tudo fora do caminho.</p></div>
   </div>
 </section>
 
@@ -322,10 +322,10 @@
 <section id="fluxo" class="reveal">
   <span class="kicker">Arquitetura</span>
   <h2>Fluxo de dados: do áudio à sugestão</h2>
-  <p class="lead">Todo o pipeline roda dentro da sua máquina. A única comunicação externa acontece uma única vez: o download inicial dos modelos.</p>
+  <p class="lead">Todo o pipeline roda dentro da sua máquina. O app só acessa a internet para baixar um modelo, e só quando você clica em Download.</p>
 
   <div class="diagram-box">
-    <svg viewBox="0 0 900 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagrama do pipeline de áudio do Ghost AI">
+    <svg viewBox="0 0 900 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagrama do fluxo de dados do Ghost AI">
       <defs>
         <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M0 0 L10 5 L0 10 z" fill="#7c6cf0"/>
@@ -342,60 +342,65 @@
         .flowG { stroke: #4ade80; stroke-width: 1.8; fill: none; marker-end: url(#arrowG); }
       </style>
 
-      <!-- Perímetro local -->
+      <!-- Local perimeter -->
       <rect x="12" y="12" width="876" height="536" rx="20" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-dasharray="8 6" opacity="0.6"/>
-      <text x="34" y="40" fill="#4ade80" font-size="12" font-weight="700" font-family="sans-serif">🔒 SUA MÁQUINA — nenhum dado sai deste perímetro</text>
+      <text x="34" y="40" fill="#4ade80" font-size="12" font-weight="700" font-family="sans-serif">🔒 SEU MAC: nada sai deste limite</text>
 
-      <!-- Fontes de áudio -->
+      <!-- Audio sources -->
       <rect x="40" y="70" width="150" height="62" class="nbox" rx="12"/>
       <text x="115" y="97" text-anchor="middle" class="ntitle">🎤 Microfone</text>
-      <text x="115" y="115" text-anchor="middle" class="nsub">canal "Você"</text>
+      <text x="115" y="115" text-anchor="middle" class="nsub">cpal, 16 kHz mono</text>
 
       <rect x="40" y="150" width="150" height="62" class="nbox" rx="12"/>
       <text x="115" y="177" text-anchor="middle" class="ntitle">🔊 Áudio do sistema</text>
       <text x="115" y="195" text-anchor="middle" class="nsub">ScreenCaptureKit</text>
 
-      <!-- Captura PCM -->
+      <!-- Capture -->
       <rect x="255" y="105" width="180" height="72" class="nbox" rx="12"/>
-      <text x="345" y="133" text-anchor="middle" class="ntitle">Captura PCM bruta</text>
-      <text x="345" y="151" text-anchor="middle" class="nsub">por canal, no renderer</text>
-      <text x="345" y="166" text-anchor="middle" class="nsub">(ScriptProcessorNode)</text>
+      <text x="345" y="133" text-anchor="middle" class="ntitle">🦀 Captura em Rust</text>
+      <text x="345" y="151" text-anchor="middle" class="nsub">microfone + sistema mixados</text>
+      <text x="345" y="166" text-anchor="middle" class="nsub">ou capturados separados (Both)</text>
 
-      <!-- Resample -->
+      <!-- VAD -->
       <rect x="500" y="105" width="180" height="72" class="nbox" rx="12"/>
-      <text x="590" y="133" text-anchor="middle" class="ntitle">Resample 16 kHz</text>
-      <text x="590" y="151" text-anchor="middle" class="nsub">+ detecção de silêncio</text>
-      <text x="590" y="166" text-anchor="middle" class="nsub">+ filtro de alucinação</text>
+      <text x="590" y="133" text-anchor="middle" class="ntitle">🎚️ Detecção de voz</text>
+      <text x="590" y="151" text-anchor="middle" class="nsub">VAD por energia em Rust</text>
+      <text x="590" y="166" text-anchor="middle" class="nsub">corta frases no silêncio</text>
 
       <!-- Whisper -->
       <rect x="330" y="240" width="220" height="76" class="nbox" rx="12" stroke="#7c6cf0"/>
-      <text x="440" y="268" text-anchor="middle" class="ntitle">🧠 Whisper (local)</text>
-      <text x="440" y="286" text-anchor="middle" class="nsub">onnx-community/whisper-tiny</text>
-      <text x="440" y="301" text-anchor="middle" class="nsub">processo principal do Electron</text>
+      <text x="440" y="268" text-anchor="middle" class="ntitle">🧠 whisper.cpp</text>
+      <text x="440" y="286" text-anchor="middle" class="nsub">Whisper tiny / base / small</text>
+      <text x="440" y="301" text-anchor="middle" class="nsub">Metal, no próprio processo</text>
 
-      <!-- Diarização -->
+      <!-- Diarization -->
       <rect x="620" y="240" width="230" height="76" class="nbox" rx="12" stroke="#22d3ee"/>
-      <text x="735" y="264" text-anchor="middle" class="ntitle">🗣️ Embedding de voz</text>
-      <text x="735" y="282" text-anchor="middle" class="nsub">wavlm-base-plus-sv (local)</text>
-      <text x="735" y="297" text-anchor="middle" class="nsub">clustering por similaridade → A/B/C</text>
+      <text x="735" y="264" text-anchor="middle" class="ntitle">🗣️ Vozes</text>
+      <text x="735" y="282" text-anchor="middle" class="nsub">embeddings WavLM (tract)</text>
+      <text x="735" y="297" text-anchor="middle" class="nsub">Você / A / B, sem eco</text>
 
       <!-- Transcript -->
       <rect x="330" y="368" width="220" height="64" class="nbox" rx="12"/>
       <text x="440" y="394" text-anchor="middle" class="ntitle">📄 Transcrição rotulada</text>
-      <text x="440" y="412" text-anchor="middle" class="nsub">Você: … / Falante A: …</text>
+      <text x="440" y="412" text-anchor="middle" class="nsub">em memória, salva só se você ativar</text>
 
-      <!-- Ollama -->
+      <!-- Documents -->
+      <rect x="40" y="368" width="200" height="64" class="nbox" rx="12"/>
+      <text x="140" y="394" text-anchor="middle" class="ntitle">📎 Documentos</text>
+      <text x="140" y="412" text-anchor="middle" class="nsub">busca por palavras (BM25)</text>
+
+      <!-- Gemma -->
       <rect x="330" y="472" width="220" height="64" class="nbox" rx="12" stroke="#4ade80"/>
-      <text x="440" y="498" text-anchor="middle" class="ntitle">🦙 Ollama (LLM local)</text>
-      <text x="440" y="516" text-anchor="middle" class="nsub">http://localhost:11434</text>
+      <text x="440" y="498" text-anchor="middle" class="ntitle">✨ Gemma 4 (llama.cpp)</text>
+      <text x="440" y="516" text-anchor="middle" class="nsub">no próprio processo, Metal, sem servidor</text>
 
-      <!-- Saídas -->
+      <!-- Outputs -->
       <rect x="640" y="452" width="210" height="40" class="nbox" rx="10"/>
-      <text x="745" y="477" text-anchor="middle" class="nsub" font-size="12">💡 Sugestões de resposta</text>
+      <text x="745" y="477" text-anchor="middle" class="nsub" font-size="12">💡 Sugestões e respostas</text>
       <rect x="640" y="500" width="210" height="40" class="nbox" rx="10"/>
-      <text x="745" y="525" text-anchor="middle" class="nsub" font-size="12">📝 Resumos e traduções</text>
+      <text x="745" y="525" text-anchor="middle" class="nsub" font-size="12">📝 Resumos e notas</text>
 
-      <!-- Setas -->
+      <!-- Arrows -->
       <path class="flow" d="M190 101 L245 125"/>
       <path class="flow" d="M190 181 L245 157"/>
       <path class="flow" d="M435 141 L490 141"/>
@@ -404,24 +409,25 @@
       <path class="flow" d="M440 316 L440 363"/>
       <path class="flow" d="M700 316 L520 366"/>
       <path class="flowG" d="M440 432 L440 467"/>
+      <path class="flowG" d="M200 432 L335 480"/>
       <path class="flowG" d="M550 496 L635 476"/>
       <path class="flowG" d="M550 512 L635 518"/>
     </svg>
 
     <div class="legend">
-      <span><i style="background:#7c6cf0"></i> Processamento local (Whisper / embeddings)</span>
-      <span><i style="background:#4ade80"></i> Inferência LLM local (Ollama)</span>
-      <span><i style="background:transparent;border:1.5px dashed #4ade80"></i> Perímetro de privacidade</span>
+      <span><i style="background:#7c6cf0"></i> Áudio e transcrição</span>
+      <span><i style="background:#4ade80"></i> Contexto e geração</span>
+      <span><i style="background:transparent;border:1.5px dashed #4ade80"></i> Perímetro local</span>
     </div>
   </div>
 
   <div style="height:48px"></div>
 
-  <h2 style="font-size:26px">Arquitetura de processos do Electron</h2>
-  <p class="lead">A separação entre processos segue as práticas recomendadas de segurança do Electron: a interface nunca tem acesso direto ao sistema.</p>
+  <h2 style="font-size:26px">Arquitetura Tauri + Rust</h2>
+  <p class="lead">A interface em React só desenha a tela. Captura, transcrição, modelos, documentos e histórico ficam num processo Rust, acessado por um conjunto pequeno de comandos do Tauri.</p>
 
   <div class="diagram-box">
-    <svg viewBox="0 0 900 380" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagrama da arquitetura de processos">
+    <svg viewBox="0 0 900 420" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Arquitetura de processos do Tauri">
       <defs>
         <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M0 0 L10 5 L0 10 z" fill="#a89cf8"/>
@@ -434,48 +440,50 @@
         .ipc { stroke: #a89cf8; stroke-width: 1.8; fill: none; marker-end: url(#arr2); }
       </style>
 
-      <!-- Renderer -->
-      <rect x="30" y="50" width="300" height="290" rx="16" class="pbox"/>
-      <text x="180" y="82" text-anchor="middle" class="pt">🖥️ Renderer (React)</text>
-      <text x="180" y="102" text-anchor="middle" class="ps">Interface — sem acesso ao Node.js</text>
+      <!-- WebView -->
+      <rect x="30" y="50" width="300" height="340" rx="16" class="pbox"/>
+      <text x="180" y="82" text-anchor="middle" class="pt">🖥️ WebView (React)</text>
+      <text x="180" y="102" text-anchor="middle" class="ps">só interface, sem acesso ao sistema</text>
       <rect x="55" y="122" width="250" height="40" rx="10" fill="#0a0a12" stroke="#2a2a40"/>
-      <text x="180" y="147" text-anchor="middle" class="ps">Overlay.tsx — chat e barra de título</text>
+      <text x="180" y="147" text-anchor="middle" class="ps">Transcrição, chat e notas</text>
       <rect x="55" y="172" width="250" height="40" rx="10" fill="#0a0a12" stroke="#2a2a40"/>
-      <text x="180" y="197" text-anchor="middle" class="ps">AudioCapture.tsx — captura de áudio</text>
+      <text x="180" y="197" text-anchor="middle" class="ps">Configurações e modelos</text>
       <rect x="55" y="222" width="250" height="40" rx="10" fill="#0a0a12" stroke="#2a2a40"/>
-      <text x="180" y="247" text-anchor="middle" class="ps">useGhostAI.ts — integração Ollama</text>
+      <text x="180" y="247" text-anchor="middle" class="ps">Overlay e atalhos</text>
       <rect x="55" y="272" width="250" height="40" rx="10" fill="#0a0a12" stroke="#2a2a40"/>
-      <text x="180" y="297" text-anchor="middle" class="ps">useWhisper.ts — ponte IPC</text>
+      <text x="180" y="297" text-anchor="middle" class="ps">CSP: connect-src só ipc:</text>
 
-      <!-- Preload -->
+      <!-- IPC -->
       <rect x="385" y="120" width="150" height="150" rx="16" fill="rgba(124,108,240,0.10)" stroke="#7c6cf0"/>
-      <text x="460" y="152" text-anchor="middle" class="pt" font-size="13px">🔐 Preload</text>
-      <text x="460" y="176" text-anchor="middle" class="ps">contextBridge</text>
-      <text x="460" y="194" text-anchor="middle" class="ps">expõe apenas a API</text>
-      <text x="460" y="210" text-anchor="middle" class="ps">"ghostAPI" — nada</text>
-      <text x="460" y="226" text-anchor="middle" class="ps">além do necessário</text>
-      <text x="460" y="252" text-anchor="middle" class="ps" fill="#4ade80">contextIsolation: ✓</text>
+      <text x="460" y="152" text-anchor="middle" class="pt" font-size="13px">🔐 Tauri IPC</text>
+      <text x="460" y="176" text-anchor="middle" class="ps">comandos permitidos</text>
+      <text x="460" y="194" text-anchor="middle" class="ps">capabilities mínimas</text>
+      <text x="460" y="212" text-anchor="middle" class="ps">sem Node, sem shell</text>
+      <text x="460" y="230" text-anchor="middle" class="ps">sem páginas remotas</text>
+      <text x="460" y="252" text-anchor="middle" class="ps" fill="#4ade80">✓ guard de navegação</text>
 
-      <!-- Main -->
-      <rect x="590" y="50" width="280" height="290" rx="16" class="pbox"/>
-      <text x="730" y="82" text-anchor="middle" class="pt">⚙️ Main Process (Node)</text>
-      <text x="730" y="102" text-anchor="middle" class="ps">Acesso ao sistema, isolado da UI</text>
+      <!-- Rust -->
+      <rect x="590" y="50" width="280" height="340" rx="16" class="pbox"/>
+      <text x="730" y="82" text-anchor="middle" class="pt">🦀 Processo Rust</text>
+      <text x="730" y="102" text-anchor="middle" class="ps">nativo, compilado num único binário</text>
       <rect x="615" y="122" width="230" height="40" rx="10" fill="#0a0a12" stroke="#2a2a40"/>
-      <text x="730" y="147" text-anchor="middle" class="ps">Whisper + modelos ONNX</text>
+      <text x="730" y="147" text-anchor="middle" class="ps">Captura de áudio + VAD</text>
       <rect x="615" y="172" width="230" height="40" rx="10" fill="#0a0a12" stroke="#2a2a40"/>
-      <text x="730" y="197" text-anchor="middle" class="ps">Janela, bandeja, atalhos globais</text>
+      <text x="730" y="197" text-anchor="middle" class="ps">whisper.cpp + modelo de vozes</text>
       <rect x="615" y="222" width="230" height="40" rx="10" fill="#0a0a12" stroke="#2a2a40"/>
-      <text x="730" y="247" text-anchor="middle" class="ps">Captura de tela e clipboard</text>
+      <text x="730" y="247" text-anchor="middle" class="ps">llama.cpp (Gemma 4)</text>
       <rect x="615" y="272" width="230" height="40" rx="10" fill="#0a0a12" stroke="#2a2a40"/>
-      <text x="730" y="297" text-anchor="middle" class="ps">Handler de permissões restrito</text>
+      <text x="730" y="297" text-anchor="middle" class="ps">Documentos, sessões, Markdown</text>
+      <rect x="615" y="322" width="230" height="40" rx="10" fill="#0a0a12" stroke="#2a2a40"/>
+      <text x="730" y="347" text-anchor="middle" class="ps">Download de modelos (no clique)</text>
 
       <!-- IPC arrows -->
       <path class="ipc" d="M330 175 L380 175"/>
       <path class="ipc" d="M540 175 L585 175"/>
       <path class="ipc" d="M585 215 L540 215"/>
       <path class="ipc" d="M380 215 L330 215"/>
-      <text x="357" y="163" text-anchor="middle" class="ps" font-size="10">IPC</text>
-      <text x="562" y="163" text-anchor="middle" class="ps" font-size="10">IPC</text>
+      <text x="357" y="163" text-anchor="middle" class="ps" font-size="10">invoke</text>
+      <text x="562" y="163" text-anchor="middle" class="ps" font-size="10">events</text>
     </svg>
   </div>
 </section>
@@ -484,23 +492,23 @@
 <section id="seguranca" class="reveal">
   <span class="kicker">Segurança &amp; Privacidade</span>
   <h2>Privacidade não é um recurso. É a arquitetura.</h2>
-  <p class="lead">O Ghost AI foi projetado a partir do princípio de que dados de conversas são sensíveis demais para sair da sua máquina — e a implementação reflete isso em cada camada.</p>
+  <p class="lead">O Ghost AI foi projetado a partir do princípio de que dados de conversas são sensíveis demais para sair da sua máquina, e cada camada garante isso.</p>
 
   <div class="grid cols-2">
     <div class="card">
-      <h3 style="margin-bottom:18px">🛡️ Garantias de privacidade</h3>
-      <div class="sec-item"><div class="check">✓</div><div><h4>Zero chamadas externas em operação</h4><p>Toda a inferência de IA acontece via Ollama em <code>localhost:11434</code>. A única exceção é o download inicial dos modelos (HuggingFace CDN), feito uma única vez e depois cacheado.</p></div></div>
-      <div class="sec-item"><div class="check">✓</div><div><h4>Sem telemetria, analytics ou tracking</h4><p>Nenhum cookie, nenhum evento de uso, nenhum identificador. Não há código de coleta no projeto — verificável, pois é open source (MIT).</p></div></div>
-      <div class="sec-item"><div class="check">✓</div><div><h4>Sem contas ou cloud sync</h4><p>Não existe cadastro, login ou sincronização. Não há servidor para vazar seus dados, porque não há servidor.</p></div></div>
-      <div class="sec-item"><div class="check">✓</div><div><h4>Conversas efêmeras por padrão</h4><p>O histórico vive apenas em memória e é perdido ao fechar o app — a menos que você exporte explicitamente para um arquivo .txt.</p></div></div>
+      <h3 style="margin-bottom:18px">🛡️ Seus dados ficam no seu Mac</h3>
+      <div class="sec-item"><div class="check">✓</div><div><h4>Nenhuma conexão além do download de modelos</h4><p>O app só acessa o huggingface.co quando você clica em Download. Nada mais sai: sem APIs, sem checagem de atualização, sem analytics.</p></div></div>
+      <div class="sec-item"><div class="check">✓</div><div><h4>Sem telemetria, sem contas</h4><p>Sem cadastro, sem chaves de API, sem rastreamento de uso. Funciona totalmente offline depois que os modelos estão no disco.</p></div></div>
+      <div class="sec-item"><div class="check">✓</div><div><h4>Nada salvo por padrão</h4><p>O áudio nunca é gravado no disco. A transcrição fica em memória, a menos que você ative Save sessions.</p></div></div>
+      <div class="sec-item"><div class="check">✓</div><div><h4>Histórico criptografado</h4><p>As sessões salvas usam AES-256-GCM com a chave guardada no Keychain do macOS e nunca incluem screenshots.</p></div></div>
     </div>
 
     <div class="card">
-      <h3 style="margin-bottom:18px">🔐 Hardening técnico (Electron)</h3>
-      <div class="sec-item"><div class="check">✓</div><div><h4>Isolamento de contexto</h4><p><code>contextIsolation: true</code> e <code>nodeIntegration: false</code>: a interface web não tem acesso ao Node.js. Só a API mínima <code>ghostAPI</code> é exposta via <code>contextBridge</code>.</p></div></div>
-      <div class="sec-item"><div class="check">✓</div><div><h4>Handler de permissões restritivo</h4><p>O app concede apenas <code>media</code>, <code>microphone</code> e <code>screen</code> — qualquer outra permissão solicitada é negada automaticamente.</p></div></div>
-      <div class="sec-item"><div class="check">✓</div><div><h4>Clipboard via IPC nativo</h4><p>Escritas no clipboard passam por um canal IPC controlado (<code>clipboard-write</code>) em vez da API web de clipboard, reduzindo a superfície exposta ao renderer.</p></div></div>
-      <div class="sec-item"><div class="check">✓</div><div><h4>Modelos pesados no processo principal</h4><p>Whisper e o modelo de embeddings de voz rodam no main process, isolados da interface — o renderer nunca acessa o filesystem.</p></div></div>
+      <h3 style="margin-bottom:18px">🔐 Blindagem técnica (Tauri + Rust)</h3>
+      <div class="sec-item"><div class="check">✓</div><div><h4>WebView trancada</h4><p>A Content Security Policy só permite IPC com o app. A página não consegue abrir conexões de rede.</p></div></div>
+      <div class="sec-item"><div class="check">✓</div><div><h4>Guard de navegação</h4><p>A janela só mostra o próprio app. Links nunca carregam páginas remotas dentro dela.</p></div></div>
+      <div class="sec-item"><div class="check">✓</div><div><h4>Rede garantida por testes</h4><p>Só o downloader de modelos pode usar HTTP, e só para o Hugging Face. Um teste quebra o build se outro código abrir uma conexão.</p></div></div>
+      <div class="sec-item"><div class="check">✓</div><div><h4>Invisível no compartilhamento</h4><p>O overlay usa a proteção de conteúdo do macOS e não aparece em compartilhamentos de tela nem gravações.</p></div></div>
     </div>
   </div>
 
@@ -509,11 +517,11 @@
   <h2 style="font-size:24px">Permissões do macOS: só o essencial</h2>
   <div class="table-wrap" style="margin-top:20px">
     <table class="cmp">
-      <thead><tr><th>Permissão</th><th>Por que é necessária</th><th>Obrigatória?</th></tr></thead>
+      <thead><tr><th>Permissão</th><th>Para quê</th><th>Obrigatória</th></tr></thead>
       <tbody>
-        <tr><td>🎤 Microfone</td><td>Capturar sua voz para transcrição local</td><td class="yes">Sim, para captura de mic</td></tr>
-        <tr><td>🖥️ Gravação de tela</td><td>Capturar áudio do sistema (reuniões, chamadas) via ScreenCaptureKit</td><td class="yes">Sim, para áudio do sistema</td></tr>
-        <tr><td>♿ Acessibilidade</td><td>Atalhos globais de teclado com o app em segundo plano</td><td style="color:var(--amber)">Opcional</td></tr>
+        <tr><td>Microfone</td><td>Transcrever a sua voz</td><td class="yes">Sim</td></tr>
+        <tr><td>Gravação de Tela</td><td>Áudio do sistema nas reuniões e screenshots</td><td class="yes">Para o áudio do sistema</td></tr>
+        <tr><td>Keychain (pedido uma vez)</td><td>Chave do histórico criptografado</td><td>Só se salvar sessões</td></tr>
       </tbody>
     </table>
   </div>
@@ -537,7 +545,7 @@
         <tr><td>Conformidade (LGPD / sigilo)</td><td class="yes">Dados sensíveis nunca transitam</td><td class="no">Depende de contratos e DPAs</td></tr>
         <tr><td>Conta / cadastro</td><td class="yes">Não requer</td><td class="no">Login obrigatório</td></tr>
         <tr><td>Telemetria</td><td class="yes">Zero</td><td class="no">Comum e nem sempre transparente</td></tr>
-        <tr><td>Escolha do modelo</td><td class="yes">Qualquer modelo do Ollama, troca instantânea</td><td class="no">Limitado ao catálogo do fornecedor</td></tr>
+        <tr><td>Escolha do modelo</td><td class="yes">Gemma 4 E2B, E4B ou 12B embutido, troca pela barra de título</td><td class="no">Limitado ao catálogo do fornecedor</td></tr>
         <tr><td>Latência</td><td class="yes">Local — sem ida e volta pela rede</td><td class="no">Sujeita à rede e a filas do servidor</td></tr>
         <tr><td>Auditabilidade</td><td class="yes">Código aberto (MIT)</td><td class="no">Caixa-preta proprietária</td></tr>
       </tbody>
@@ -549,7 +557,7 @@
   <div class="grid cols-3">
     <div class="card"><div class="icon">🏢</div><h3>Reuniões corporativas</h3><p>Use IA em reuniões com informações confidenciais sem violar políticas de segurança da empresa — nada é transmitido.</p></div>
     <div class="card"><div class="icon">⚖️</div><h3>Setores regulados</h3><p>Saúde, jurídico e financeiro: conteúdo sob sigilo profissional pode ser transcrito e resumido sem risco de exposição.</p></div>
-    <div class="card"><div class="icon">🎓</div><h3>Entrevistas e aulas</h3><p>Acompanhe conversas em outro idioma com tradução ao vivo, receba sugestões de resposta e gere resumos automáticos.</p></div>
+    <div class="card"><div class="icon">🎓</div><h3>Entrevistas e aulas</h3><p>Veja quem disse o quê, receba sugestões quando uma pergunta vier para você e gere resumos em inglês ou português.</p></div>
   </div>
 </section>
 
@@ -558,10 +566,10 @@
   <span class="kicker">Como começar</span>
   <h2>Rodando em 4 passos</h2>
   <div class="steps" style="margin-top:28px">
-    <div class="step"><div><h4>Instale o Ollama</h4><p><code style="font-family:var(--mono);color:var(--cyan)">brew install ollama</code> e baixe um modelo: <code style="font-family:var(--mono);color:var(--cyan)">ollama pull gemma4:latest</code> (~3 GB). Modelos alternativos: llama3.2, mistral, gemma3:12b.</p></div></div>
-    <div class="step"><div><h4>Instale o Ghost AI</h4><p>Baixe o DMG, arraste para Aplicativos e abra. Na primeira execução (app não assinado), autorize em Ajustes &gt; Privacidade e Segurança &gt; "Abrir mesmo assim".</p></div></div>
-    <div class="step"><div><h4>Conceda as permissões</h4><p>Microfone (transcrição da sua voz) e Gravação de Tela (áudio do sistema para reuniões). O modelo Whisper (~118 MB) baixa automaticamente na primeira execução.</p></div></div>
-    <div class="step"><div><h4>Use em qualquer conversa</h4><p>Ponto verde = Ollama conectado. Selecione a fonte de áudio, grave, e receba transcrição + sugestões em tempo real. <strong>Cmd+Shift+G</strong> mostra/oculta o overlay.</p></div></div>
+    <div class="step"><div><h4>Instale o Ghost AI</h4><p>Baixe o DMG, arraste para Aplicativos e abra. Na primeira vez (app não assinado), libere em Ajustes do Sistema &gt; Privacidade e Segurança &gt; "Abrir Mesmo Assim".</p></div></div>
+    <div class="step"><div><h4>Conceda as permissões</h4><p>Microfone (a sua voz) e Gravação de Tela (áudio do sistema nas reuniões). A configuração inicial confere as duas para você.</p></div></div>
+    <div class="step"><div><h4>Baixe os modelos</h4><p>Na configuração inicial, clique em Download no Gemma 4 (E2B é o mais leve, E4B recomendado com 16 GB de memória) e num modelo do Whisper. É a única vez que o app acessa a internet.</p></div></div>
+    <div class="step"><div><h4>Use em qualquer conversa</h4><p>Escolha a fonte de áudio, clique em gravar e receba transcrição e sugestões ao vivo. <strong>Cmd+Shift+G</strong> mostra ou esconde o overlay.</p></div></div>
   </div>
 </section>
 
@@ -569,18 +577,19 @@
 <section id="stack" class="reveal">
   <span class="kicker">Stack técnica</span>
   <h2>Construído com tecnologias modernas</h2>
-  <p class="lead">Requisito: macOS 13+ (Ventura) — a captura de áudio do sistema depende do ScreenCaptureKit da Apple.</p>
+  <p class="lead">Requisito: macOS 13+ (Ventura), porque o áudio do sistema usa o ScreenCaptureKit. Screenshots exigem macOS 14+.</p>
   <div class="stack-row">
-    <span class="tech">⚛️ React 18 <small>interface do overlay</small></span>
-    <span class="tech">🔷 TypeScript 5 <small>tipagem em todo o código</small></span>
-    <span class="tech">🖥️ Electron 42 <small>app nativo macOS</small></span>
-    <span class="tech">⚡ Vite <small>build e dev server</small></span>
-    <span class="tech">🎨 Tailwind CSS <small>estilo glassmorphism</small></span>
-    <span class="tech">🦙 Ollama <small>LLM local (gemma, llama, mistral…)</small></span>
-    <span class="tech">🎙️ Whisper (ONNX) <small>transcrição on-device (~118 MB)</small></span>
-    <span class="tech">🗣️ WavLM <small>embeddings de voz para diarização</small></span>
-    <span class="tech">🤗 Transformers.js v4 <small>runtime dos modelos</small></span>
-    <span class="tech">🧪 Vitest <small>suíte de testes</small></span>
+    <span class="tech">Tauri 2 <small>+ Rust</small></span>
+    <span class="tech">React 18 <small>interface</small></span>
+    <span class="tech">TypeScript 5 <small>strict</small></span>
+    <span class="tech">Vite 6 <small>build</small></span>
+    <span class="tech">Tailwind CSS <small>estilos</small></span>
+    <span class="tech">llama.cpp <small>Gemma 4, Metal</small></span>
+    <span class="tech">whisper.cpp <small>transcrição</small></span>
+    <span class="tech">WavLM <small>vozes, tract</small></span>
+    <span class="tech">ScreenCaptureKit <small>áudio do sistema</small></span>
+    <span class="tech">pulldown-cmark <small>Markdown</small></span>
+    <span class="tech">Vitest + cargo test <small>testes</small></span>
   </div>
 </section>
 

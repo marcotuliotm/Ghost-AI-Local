@@ -82,7 +82,7 @@ With `npm run dev` the Microphone and Screen Recording permissions are asked for
 
 - **Built-in:** Settings > **Built-in engine (llama.cpp)** > **Download** a Gemma 4 model (E2B is the lightest, E4B recommended with 16 GB of memory), then **Use**. Its image support downloads with it (or later with **Add image support**).
 
-Whisper models (tiny ~78 MB, base ~148 MB, small ~488 MB) and the speaker model (~400 MB) download from huggingface.co on first use.
+Whisper models (tiny ~78 MB, base ~148 MB, small ~488 MB) and the speaker model (~400 MB) download from huggingface.co only when you click **Download** (in the first-run setup, the audio bar, or after turning on **Speakers**). Nothing downloads on its own.
 
 ### Keyboard shortcuts
 
@@ -138,6 +138,8 @@ The UI is React + TypeScript in the system WebView; the backend is Rust (Tauri 2
 **"Image support for this model isn't downloaded yet"** — Settings > Built-in engine > **Add image support**.
 
 **Speakers split one person into two** — rename one label to the other's name to merge them, or lower **Speaker Separation** in Settings.
+
+**`npm run dev` fails with "failed to run 'cargo metadata'"** (from source) — Rust isn't on the terminal's PATH. Run `source "$HOME/.cargo/env"` (or open a new terminal after installing rustup) and try again.
 
 **Sessions from the old Electron version** — History > **Import** (macOS asks once for the Keychain item "ghost-ai Safe Storage").
 
