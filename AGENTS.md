@@ -103,7 +103,7 @@ npm test           # Vitest (UI and TS logic)
 cd src-tauri && cargo test --release --lib   # Rust unit tests
 ```
 
-macOS needs Node 22, Rust, the Xcode Command Line Tools and `cmake`; the first Rust build compiles llama.cpp and whisper.cpp (a few minutes). On Linux the app builds and runs (WebKitGTK, CPU only) without system-audio capture or screenshots — useful for tests under Xvfb.
+macOS needs Node 22, Rust, the Xcode Command Line Tools and `cmake`; the first Rust build compiles llama.cpp and whisper.cpp (a few minutes). If `tauri dev` fails with "failed to run 'cargo metadata'", Rust isn't on the PATH: `source "$HOME/.cargo/env"`. On Linux the app builds and runs (WebKitGTK, CPU only) without system-audio capture or screenshots — useful for tests under Xvfb.
 
 **Build verification**: run `npm run build` and `npm test` after UI changes; `cargo test --release --lib` (and `cargo build --release`) after Rust changes. Code under `#[cfg(target_os = "macos")]` isn't compiled on Linux — type-check it for `aarch64-apple-darwin` when you can, and say when it hasn't run on a Mac.
 
@@ -125,6 +125,8 @@ macOS needs Node 22, Rust, the Xcode Command Line Tools and `cmake`; the first R
 │                              │                      │    (encrypted), documents, saves   │
 └──────────────────────────────┘                      └────────────────────────────────────┘
 ```
+
+Rust owns capture, transcription, speakers/echo/questions (`diarize.rs`), models, documents, sessions and Markdown rendering. The TS left in `src/lib` is UI-side logic only: context budgeting (`context.ts`), presets, notes prompts, transcript formatting, filenames, shortcuts and settings defaults.
 
 Components and hooks only use the `GhostAPI` interface (`src/types.ts`); `src/platform/tauri.ts` implements it. Tests mock it in `src/__tests__/setup.ts`.
 
@@ -430,7 +432,7 @@ Some Rust tests use real models when env vars point at them (e.g. `GHOST_SPEAKER
 ## Security Constraints
 
 - No secrets, API keys, tokens, or private data in the codebase
-- No external network calls except to `huggingface.co` (model downloads: Whisper / speaker model on first use, built-in Gemma 4 models and their image support when the user clicks Download). llama.cpp and whisper.cpp run in process and open no sockets
+- No external network calls except to `huggingface.co` (model downloads, only when the user clicks Download: Whisper, the speaker model, built-in Gemma 4 models and their image support). llama.cpp and whisper.cpp run in process and open no sockets
 - The UI runs under a CSP whose `connect-src` allows only Tauri's IPC (see "Content-Security-Policy"); Rust connects only to huggingface.co (`models.rs`)
 - The overlay is hidden from screen sharing by default (window content protection)
 - Settings (incl. prompts) are stored only locally in `<app data>/settings.json`; `whisper_load` only accepts model ids from `WHISPER_MODELS`
