@@ -6,8 +6,28 @@
 // model is installed in Ollama (e.g. nomic-embed-text) cosine similarity of
 // embeddings is blended in. Nothing here touches the network.
 
-import { normalizeWords, textSimilarity } from './echo'
 import { estimateTokens } from './context'
+
+// Lower case, no accents or punctuation, split into words
+export function normalizeWords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+}
+
+// Overlap coefficient of the two word sets: |A ∩ B| / min(|A|, |B|)
+export function textSimilarity(a: string, b: string): number {
+  const wa = new Set(normalizeWords(a))
+  const wb = new Set(normalizeWords(b))
+  if (wa.size === 0 || wb.size === 0) return 0
+  let shared = 0
+  for (const w of wa) if (wb.has(w)) shared++
+  return shared / Math.min(wa.size, wb.size)
+}
 
 export const SUPPORTED_EXTENSIONS = ['txt', 'md', 'markdown', 'pdf'] as const
 export const MAX_DOCUMENT_BYTES = 15 * 1024 * 1024

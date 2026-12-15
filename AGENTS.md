@@ -51,10 +51,8 @@ Ghost-AI-Local/
 │   ├── hooks/
 │   │   ├── useGhostAI.ts     # Core hook: chat streaming, settings, connection check, token-budgeted history
 │   │   ├── useTranscriptContext.ts # Progressive transcript summary → per-request context
-│   │   ├── useNativeAudioGraph.ts # Capture driven by ghostAPI.nativeAudio: phrases arrive transcribed (+ speaker embedding)
-│   │   ├── useAudioGraph.ts  # Web Audio capture (AudioWorklet + VAD) — used only when ghostAPI has no nativeAudio (tests)
-│   │   ├── useTranscriptionQueue.ts # Serial segment queue (spoken order, drops oldest past 30)
-│   │   ├── useDiarization.ts # Speakers mode: embedding model + clustering → You / A / B / C / Other
+│   │   ├── useNativeAudioGraph.ts # Capture driven by ghostAPI.nativeAudio: phrases arrive transcribed and labeled (speaker, question, echo retraction)
+│   │   ├── useDiarization.ts # Speakers mode: the switch, the speaker model's download/load, threshold and merges sent to Rust
 │   │   ├── useAutoSend.ts    # Auto timer: sends only the new text, retries when declined
 │   │   ├── useSessionHistory.ts # Saves the current session (debounced, after streaming) while saveSessions is on
 │   │   ├── useLlamaCpp.ts    # Built-in models: installed list, downloads, actions, image support
@@ -62,10 +60,7 @@ Ghost-AI-Local/
 │   ├── lib/                  # Pure logic (each with *.test.ts)
 │   │   ├── compact.ts        # Compact window bounds (top-right anchored, kept in the work area)
 │   │   ├── window.ts         # Main window size/min size, toolbar height, traffic-light position, default bounds
-│   │   ├── audio.ts          # AudioWorklet source/loader, 16 kHz resampling, silence/hallucination filters
 │   │   ├── context.ts        # Token estimates, history budget, transcript delta/tail, compaction planning
-│   │   ├── diarization.ts    # SpeakerClusterer (online cosine clustering of voice embeddings)
-│   │   ├── echo.ts           # Echo detection for Both mode (word-overlap similarity, EchoFilter)
 │   │   ├── filename.ts       # AI-generated file names (shared by every Save), session titles + date stamps
 │   │   ├── notes.ts          # Meeting notes: prompt, budget fitting, Markdown export
 │   │   ├── onboarding.ts     # Setup steps (required vs optional) from model/permission/Whisper state
@@ -73,9 +68,7 @@ Ghost-AI-Local/
 │   │   ├── presets.ts        # Built-in prompt presets, CRUD, merge/validation, {{transcript}} filling
 │   │   ├── llamacpp.ts       # Built-in engine: Gemma 4 catalog, `llama.cpp/` model names, message conversion, stream parsing
 │   │   ├── rag.ts            # Retrieval: chunking, BM25 + embedding hybrid ranking, budget fitting, prompt
-│   │   ├── questions.ts      # isQuestion heuristic (EN/PT/ES) for Questions mode
 │   │   ├── screenshot.ts     # Native (Retina) capture size, downscale for full screenshots
-│   │   ├── segmenter.ts      # Energy VAD (ported to src-tauri/src/segmenter.rs; keep both in sync)
 │   │   ├── sessions.ts       # Session history: types, quick/AI titles (sanitizing, search and export are in sessions.rs)
 │   │   ├── settings.ts       # mergeSettings(): stored settings over DEFAULT_SETTINGS
 │   │   ├── shortcuts.ts      # Default/validated global shortcuts, key-event recording, labels
@@ -87,7 +80,7 @@ Ghost-AI-Local/
 │   ├── src/desktop.rs        # Window (visibility, opacity, compact, level), shortcuts, tray, screenshots + crop, permissions
 │   ├── src/macos.rs          # NSWindow calls, pointer, permissions, ScreenCaptureKit screenshot
 │   ├── src/engine.rs, gemma.rs, models.rs   # In-process Gemma 4, prompt format/reasoning parser, catalog + downloads
-│   ├── src/capture.rs, segmenter.rs, listen.rs, whisper.rs, speaker.rs # Audio → phrases → text (+ embeddings)
+│   ├── src/capture.rs, segmenter.rs, listen.rs, whisper.rs, speaker.rs, diarize.rs # Audio → phrases → text → speaker / echo / question
 │   ├── src/vault.rs, legacy.rs, docs.rs, http.rs, screen.rs, geometry.rs
 │   ├── src/bin/listen.rs, bench.rs # Headless checks (capture + Whisper + speakers; Gemma benchmark)
 │   ├── whisper.cpp/          # Vendored whisper.cpp + C shim
@@ -140,7 +133,7 @@ Components and hooks only use the `GhostAPI` interface (`src/types.ts`); `src/pl
 ### Data Flow
 
 1. **Chat**: User input -> `useGhostAI.sendMessage()` (queued if a reply is streaming) -> `ghostAPI.ollamaChatStream({ requestId, ... })`. A model named `llama.cpp/<file>` goes to `builtin_chat` (Rust engine, chunks on `builtin-chunk`); any other goes to Ollama via `local_http_stream` (lines on `http-line`, parsed in TS). Chunks `{ requestId, content, thinking }` reach the reply; the call resolves with the final `{ content, thinking, aborted?, done_reason }`. `stream_abort` stops either
-2. **Audio**: `audio_start` (source, Whisper model, language, interval) -> Rust captures each channel (ScreenCaptureKit / cpal) -> 16 kHz mono -> VAD segmenter (`segmenter.rs`) -> serial Whisper queue -> with Speakers on, system phrases also get a wavlm embedding -> `listen-event` `{ type: 'segment', channel, text, embedding? }` -> `useNativeAudioGraph` -> AudioCapture's queue (`processSegment` skips Whisper when `text` is set; echo filter, diarization, Questions, Auto) -> transcript
+2. **Audio**: `audio_start` (source, Whisper model, language, interval) -> Rust captures each channel (ScreenCaptureKit / cpal) -> 16 kHz mono -> VAD segmenter (`segmenter.rs`) -> serial Whisper queue -> with Speakers on, system phrases also get a wavlm embedding -> `diarize::Labeler` (speaker A/B/C, mic echo dropped or retracted, question flag) -> `listen-event` `{ type: 'segment', channel, text, speaker?, question?, retract? }` -> `useNativeAudioGraph` -> AudioCapture's `handleSegment` (retraction, append, Questions, Auto) -> transcript
 3. **Screenshot**: Global shortcut, tray or button -> `screenshot_capture` / `screenshot_crop` (display under the pointer, ScreenCaptureKit, macOS 14+, Ghost AI's windows excluded) -> full screenshot downscaled to 1920px long edge / crop cut from the native image -> data URL -> sent with an analysis prompt (built-in Gemma needs its vision projector)
 4. **Settings**: on startup `useGhostAI` calls `settingsLoad` -> `mergeSettings(DEFAULT_SETTINGS, stored)`; every later change is written back with `settingsSave`
 5. **Meeting notes**: Notes button (or the offer after Stop) -> `Overlay` builds the request from `useTranscriptContext().getContext()` via `buildMeetingNotesRequest` -> `sendMessage(..., { systemPrompt, standalone: true, kind: 'notes' })` streams the Markdown into the chat -> **Save .md** on that reply -> `saveConversation` with `format: 'md'` (`save_text_file`, native dialog)
@@ -157,7 +150,8 @@ Commands (`invoke`, registered in `src-tauri/src/main.rs`):
 | `builtin_chat` | In-process Gemma 4 chat (Ollama-style messages + `images`); chunks on `builtin-chunk` |
 | `whisper_load` / `whisper_status` | Load a Whisper model from `WHISPER_MODELS`. Downloads (with `whisper-progress`) only with `allowDownload: true` (the user's Download click); otherwise a missing model answers `missing` |
 | `speaker_load` / `speaker_status` | Speaker model (reuses the Electron download). Downloads (with `embed-progress`) only with `allowDownload: true`; otherwise `missing` |
-| `audio_start` / `audio_stop` | Capture + transcription; phrases and status on `listen-event` |
+| `audio_start` / `audio_stop` | Capture + transcription + labels; phrases and status on `listen-event` |
+| `speakers_set` / `speakers_merge` / `transcript_reset` | Speakers mode on/off and threshold; fold one speaker's voice into another; forget speakers and echo memory (Clear) |
 | `save_text_file` | Native save dialog + write (.txt / .md) |
 | `copy_text` | Native clipboard |
 | `sessions_status` / `sessions_save` / `sessions_search` / `sessions_get` / `sessions_markdown` / `sessions_delete` / `sessions_delete_all` | Session history (`sessions.rs`: sanitizing, deleted-this-run ids, search, Markdown export) over the encrypted files (`vault.rs`) |
@@ -221,22 +215,22 @@ interface ChatMessage {
 ## Critical Technical Decisions
 
 ### Audio capture structure
-`AudioCapture.tsx` is the UI; the work is in hooks. In the app, `useNativeAudioGraph` (driven by `ghostAPI.nativeAudio`: `audio_start` / `audio_stop`, `listen-event`s with phrases already transcribed in Rust, level, duration, restarts) emits segments to `useTranscriptionQueue` (serial, spoken order), whose processor (`processSegment` in the component) skips Whisper when the segment carries `text`, filters silence/hallucinations and echo, labels the speaker (`useDiarization`) and appends to the transcript. `useAutoSend` owns the Auto timer. The component keeps the transcript in state and mirrors it in refs (`updateSegments`) so the queue and the timers read the latest text without waiting for a re-render. Pure pieces live in `src/lib/` (`audio`, `transcript`, `diarization`, `echo`, `questions`, `segmenter`). `useAudioGraph` (Web Audio + AudioWorklet + `SpeechSegmenter` + `whisperTranscribe`) only runs when the `GhostAPI` has no `nativeAudio` — the tests' mock; the app always has it.
+`AudioCapture.tsx` is the UI; the audio work is in Rust. `useNativeAudioGraph` (driven by `ghostAPI.nativeAudio`: `audio_start` / `audio_stop`, `listen-event`s, level, duration; restarts happen in Rust) hands each phrase to `handleSegment`, which arrives transcribed (whisper.cpp, silence and hallucinations already filtered) and labeled by `diarize.rs`: `speaker` (Speakers mode), `question` (system phrases) and `retract` (mic echo to take back). The component removes a retracted mic text, appends the phrase and fires Questions mode; `useAutoSend` owns the Auto timer. It keeps the transcript in state and mirrors it in refs (`updateSegments`) so Auto reads the latest text without waiting for a re-render. Pure transcript helpers live in `src/lib/transcript.ts`.
 
 ### Speaker diarization (hybrid: channel + voice clustering)
 "Speakers" mode labels who is talking. It combines two signals:
 1. **Channel separation** — mic and system audio go through separate segmenters, so each segment has one channel. Mic = "You"; system = the other side.
-2. **Voice clustering (A/B/C)** — each system-audio phrase is embedded in Rust by a local speaker model (`Xenova/wavlm-base-plus-sv` `onnx/model.onnx`, ~400 MB, run by tract in `speaker.rs` on a fixed 4 s window: short phrases repeated, long ones centered — tract can't plan this graph with a symbolic length) and the L2-normalized embedding arrives with the segment (`useDiarization.labelFor(channel, audio, precomputed)`). The embedding is clustered online by `SpeakerClusterer` (`src/lib/diarization.ts`, cosine similarity = dot product, threshold = `settings.speakerThreshold` read live); new speakers get the next letter (A, B, C…).
+2. **Voice clustering (A/B/C)** — each system-audio phrase is embedded in Rust by a local speaker model (`Xenova/wavlm-base-plus-sv` `onnx/model.onnx`, ~400 MB, run by tract in `speaker.rs` on a fixed 4 s window: short phrases repeated, long ones centered — tract can't plan this graph with a symbolic length) and the L2-normalized embedding is clustered online in Rust by `SpeakerClusterer` (`src-tauri/src/diarize.rs`, cosine similarity = dot product, threshold = `settings.speakerThreshold`, sent by `useDiarization` through `speakers_set` whenever it changes); new speakers get the next letter (A, B, C…). The phrase reaches the UI with its label; the embedding never does.
 
 The transcript is stored as `TranscriptSegment[] = { speaker, text }` (consecutive same-speaker segments merge). If the embedding model isn't ready or fails, system speech falls back to the label "Other" (channel-only) — it never crashes. Clustering granularity is one label per segment, so speakers that overlap within a segment share a label; the **Speaker Separation** setting (default 0.85) is the accuracy knob — higher separates more speakers, lower merges similar voices.
 
-**Renaming speakers:** clicking an A/B/C/Other chip opens an inline name field (Enter saves, Esc cancels, empty restores the label; "You" can't be renamed). Names (`speakerNames`) are applied when formatting (`formatSegments(segments, names)`), so the formatted string (`You: … / Maria: …`) that goes to Ollama, notes and saved files uses them retroactively. `onTranscriptChange(text, speakers)` also hands the parent the displayed speaker list, which `Overlay` passes to `buildMeetingNotesRequest` for action-item owners. Prompts describe labels generically ("You" is the user; any other label — a name, or A/B/C/Other — is another participant). Only the clicked chip turns into the input (one per label would steal focus from each other and close the rename at once). **Merging:** renaming a label to a name another label already shows (case-insensitive) or to that label's letter ("B") merges them — one person the clustering split in two: `mergeSpeakers` relabels and joins the segments, `SpeakerClusterer.merge` folds the voice centroid into the kept label (letters are never reused), so the person's next segments get the kept label. "You" is never a merge target. Names reset with a new recording or Clear, since labels are re-assigned. Renaming changes the transcript string, so `useTranscriptContext` re-summarizes from scratch.
+**Renaming speakers:** clicking an A/B/C/Other chip opens an inline name field (Enter saves, Esc cancels, empty restores the label; "You" can't be renamed). Names (`speakerNames`) are applied when formatting (`formatSegments(segments, names)`), so the formatted string (`You: … / Maria: …`) that goes to Ollama, notes and saved files uses them retroactively. `onTranscriptChange(text, speakers)` also hands the parent the displayed speaker list, which `Overlay` passes to `buildMeetingNotesRequest` for action-item owners. Prompts describe labels generically ("You" is the user; any other label — a name, or A/B/C/Other — is another participant). Only the clicked chip turns into the input (one per label would steal focus from each other and close the rename at once). **Merging:** renaming a label to a name another label already shows (case-insensitive) or to that label's letter ("B") merges them — one person the clustering split in two: `mergeSpeakers` relabels and joins the segments, `speakers_merge` (`SpeakerClusterer::merge`) folds the voice centroid into the kept label (letters are never reused), so the person's next segments get the kept label. "You" is never a merge target. Names reset with a new recording or Clear, since labels are re-assigned. Renaming changes the transcript string, so `useTranscriptContext` re-summarizes from scratch.
 
 ### Questions mode
-A "Questions" toggle (next to Auto, when the source includes system audio) answers as soon as the other side asks something: after each system-audio segment, `isQuestion` (`src/lib/questions.ts`: last sentence ends with "?", or starts with an EN/PT/ES interrogative opening and has ≥3 words; "porque"/"que" are excluded since they open statements) triggers `onTranscription("<speaker>: <question>")` — the same path as Suggest reply. A cooldown (`QUESTION_COOLDOWN_MS`, 8s) avoids firing twice for a question split across segments. When it fires, Auto is told that text was sent (`markSent`), so it isn't sent again.
+A "Questions" toggle (next to Auto, when the source includes system audio) answers as soon as the other side asks something: system phrases that `is_question` (`diarize.rs`: last sentence ends with "?", or starts with an EN/PT/ES interrogative opening and has ≥3 words; "porque"/"que" are excluded since they open statements) marks with `question: true` trigger `onTranscription("<speaker>: <question>")` — the same path as Suggest reply. A cooldown in the UI (`QUESTION_COOLDOWN_MS`, 8s) avoids firing twice for a question split across segments. When it fires, Auto is told that text was sent (`markSent`), so it isn't sent again.
 
 ### Echo filtering (Both mode)
-Without headphones the mic hears the call from the speakers, so the same words would appear as the other side *and* as "You". In Both mode `EchoFilter` (`src/lib/echo.ts`) remembers recent texts per channel for 8s (by when the segment closed): a mic text whose words overlap ≥60% with a recent system text (overlap coefficient, accents/punctuation ignored, ≥3 words) is dropped; if the mic text was transcribed first, it is retracted from the transcript when the matching system text arrives (`removeTrailingText`). Different sentences on the two channels are kept.
+Without headphones the mic hears the call from the speakers, so the same words would appear as the other side *and* as "You". In Both mode `EchoFilter` (`src-tauri/src/diarize.rs`) remembers recent texts per channel for 8s (by when the segment closed): a mic text whose words overlap ≥60% with a recent system text (overlap coefficient, accents/punctuation ignored, ≥3 words) is dropped before it reaches the UI; if the mic text was transcribed first, the matching system phrase arrives with `retract` and the UI removes it (`removeTrailingText`). Different sentences on the two channels are kept.
 
 ### Context management (num_ctx + token budget)
 Every Ollama chat request (`ollamaChat` / `ollamaChatStream`) sends `options: { num_ctx: settings.contextLength }` (the built-in engine uses it as its context size) — without it Ollama silently truncates to its small default window. `src/lib/context.ts` estimates tokens (~4 chars/token) and `promptBudget()` reserves room for the reply (25% of the window, max 2048). `useGhostAI.sendMessage(content, screenshot?, { context, systemPrompt?, standalone?, kind? })` builds (with the reasoning-aware budget, see "Reasoning"): system prompt (the active preset's, unless overridden) → transcript system message → chat history trimmed newest-first to the remaining budget (`fitHistoryToBudget`, replacing the old fixed `slice(-20)`). `standalone: true` leaves the chat history out (meeting notes).
@@ -293,7 +287,7 @@ A small card (`CompactView`, 400×180) showing only the latest assistant reply (
 Notes are generated through the normal streaming `sendMessage` so they appear in the chat. `buildMeetingNotesRequest(context, contextLength)` (`src/lib/notes.ts`) puts the format rules in a one-off system prompt (sections Summary / Key decisions / Action items / Open questions; action items as `- [ ] task — owner`, owners taken from the You/A/B/C labels detected in the transcript; written in the conversation's language via `notesLanguage()` — the chosen `transcriptionLanguage`, English for `.en` models, or the transcript's own language on Auto-detect — while the section headings stay in English), and trims the transcript context so instructions + context + request fit `promptBudget`. The reply is tagged `kind: 'notes'`; its **Save .md** button wraps it with `notesDocument()` (title + date/model/preset line) and saves via `saveConversation` with `format: 'md'`, reusing the shared AI file-name helper (`suggestFilename` in `src/lib/filename.ts`).
 
 ### Audio capture (Rust) + VAD segmenter
-`capture.rs` captures the microphone (`cpal`) and system audio (ScreenCaptureKit, macOS 13+; excludes the app's own audio) and turns each channel into 16 kHz mono. Each channel goes through a VAD segmenter (`segmenter.rs`, a port of `src/lib/segmenter.ts` — keep them in sync): 20 ms frames, RMS vs an adaptive noise floor (starts at 0, falls fast in silence, rises slowly during speech), 200 ms pre-roll, segment closes after ~700 ms of silence or at `transcriptionInterval` (forced cuts happen at the quietest frame of the last second). Closed segments go into a serial queue (`listen.rs`) transcribed one at a time in spoken order, then sent as `listen-event`s. Stop and restarts flush the open segment first. Changing the interval in Settings updates running segmenters.
+`capture.rs` captures the microphone (`cpal`) and system audio (ScreenCaptureKit, macOS 13+; excludes the app's own audio) and turns each channel into 16 kHz mono. Each channel goes through a VAD segmenter (`segmenter.rs`): 20 ms frames, RMS vs an adaptive noise floor (starts at 0, falls fast in silence, rises slowly during speech), 200 ms pre-roll, segment closes after ~700 ms of silence or at `transcriptionInterval` (forced cuts happen at the quietest frame of the last second). Closed segments go into a serial queue (`listen.rs`) transcribed one at a time in spoken order, then sent as `listen-event`s. Stop and restarts flush the open segment first. Changing the interval in Settings updates running segmenters.
 
 **Restarts:** a dropped capture restarts by itself without clearing the transcript, Auto or the duration (`schedule_restart` in `main.rs`): on a capture error (ScreenCaptureKit stops streams, e.g. after ~20 minutes) or when the mic delivers nothing for 5 s; at most 3 a minute.
 
@@ -302,7 +296,7 @@ Notes are generated through the normal streaming `sendMessage` so they appear in
 ### Whisper model and language selection
 `settings.whisperModel` picks one of `WHISPER_MODELS` (`src/lib/whisper.ts`: tiny/base/small, each multilingual or `.en`; ggml downloads of ~78 MB / ~148 MB / ~488 MB from huggingface.co into `<app data>/whisper-models`). `whisper_load` only accepts ids from that list and keeps one model loaded; progress goes out on `whisper-progress`. Transcription runs in Rust (whisper.cpp, compiled by `build.rs` against llama.cpp's ggml — linking whisper.cpp's own ggml next to llama.cpp's fails with duplicate symbols — so both share one Metal backend). `.en` models ignore the language; `'auto'` detects per phrase.
 
-In the UI, `useWhisper(model, language)` reports `needsReload` when the loaded model differs from the selected one. `AudioCapture` reloads right away when idle; while recording it shows a notice and reloads after Stop. A language change applies to the next phrase. Whisper isn't loaded until persisted settings are in (`canLoadWhisper` ← `settingsLoaded`) so the default model isn't downloaded when another one was saved.
+In the UI, `useWhisper(model)` reports `needsReload` when the loaded model differs from the selected one. `AudioCapture` reloads right away when idle; while recording it shows a notice and reloads after Stop. A language change applies to the next phrase. Whisper isn't loaded until persisted settings are in (`canLoadWhisper` ← `settingsLoaded`) so the default model isn't downloaded when another one was saved.
 
 ### Settings persistence
 Settings are stored as `<app data>/settings.json` (`settings_load` / `settings_save`, written atomically; on the first run the old Electron app's file is read if there's none). Rust stores the object as-is; the UI owns the schema. On load, `mergeSettings(DEFAULT_SETTINGS, stored)` (`src/lib/settings.ts`) keeps only known keys whose type matches the default, so fields added later get defaults and obsolete ones (the legacy `language`, the old top-level `systemPrompt`/`suggestReplyPrompt`) are dropped; it also validates the Whisper model/language and the active preset id. `useGhostAI` doesn't save until the load finished (`settingsLoaded`), then saves on every change. Ollama's "auto-select first model" also waits for the load, so it can't be overwritten by it.
@@ -355,7 +349,7 @@ The app reaches the internet for one thing only: **model downloads the user aske
      onNewAction(transcript.trim())
    }, [transcript, onNewAction])
    ```
-4. **Add the button** in the button row (after Summarize/Summary PT/Notes, before Save). Capture/transcription logic belongs in the audio hooks (`src/hooks/useAudioGraph.ts` etc.) or `src/lib/`, not in the component
+4. **Add the button** in the button row (after Summarize/Summary PT/Notes, before Save). Capture/transcription logic belongs in Rust (`listen.rs`, `diarize.rs`) or `src/lib/`, not in the component
 5. **Wire it in `Overlay.tsx`** by passing the callback with the appropriate prompt to `sendMessage()`
 6. **Document in `HelpPanel.tsx`** under "Audio Buttons" section
 
@@ -393,7 +387,7 @@ The app reaches the internet for one thing only: **model downloads the user aske
 - **macOS builds with only the Command Line Tools**: `build.rs` adds their Swift libraries and `libclang_rt.osx.a` to the link, and `.cargo/config.toml` sets the deployment target to 13.0 — don't remove them. `tauri.conf.json` sets `macOSPrivateApi`, and `Cargo.toml` must declare the matching `macos-private-api` feature, or the Tauri CLI rewrites `Cargo.toml` on every run.
 - **macOS 13+ required** for system audio capture (ScreenCaptureKit).
 - **Silence detection**: RMS 0.002 is the absolute floor for speech in the VAD segmenter (above an adaptive noise floor) and a final silence check before Whisper.
-- **Hallucination filtering** — Whisper may hallucinate on silent/noisy input. Common hallucinations like repeated phrases or phantom text are filtered out (`src/lib/audio.ts`, applied in `AudioCapture.tsx`).
+- **Hallucination filtering** — Whisper may hallucinate on silent/noisy input. Common hallucinations like repeated phrases or phantom text are filtered out in Rust (`whisper::is_hallucination`).
 - **Window is always-on-top, floating level 1, visible on all workspaces** including fullscreen. This is intentional for overlay behavior.
 - **Do NOT add any analytics, telemetry, or external API calls.** The entire project philosophy is zero data leaving the machine.
 - **All user-facing text must be in English** (UI labels, button text, help descriptions, prompts). The system prompt and error messages are all English.
@@ -414,7 +408,7 @@ Defaults (all configurable in Settings > Shortcuts; see "Configurable global sho
 
 ## Testing
 
-The project has a Vitest test suite (`npm test`). Currently **565 tests** across 45 test files under `src/__tests__/`.
+The project has a Vitest test suite (`npm test`). Currently **533 tests** across 40 test files under `src/__tests__/`.
 
 ### Running tests
 
@@ -432,10 +426,10 @@ Some Rust tests use real models when env vars point at them (e.g. `GHOST_SPEAKER
 - **`window.ghostAPI` mock**: defined in `src/__tests__/setup.ts` (all `GhostAPI` methods are vi.fn()), re-created before each test via `beforeEach`. When adding new methods to `GhostAPI`, add a matching `vi.fn()` mock to `setup.ts`.
 - **Tauri APIs**: components and hooks are tested through `window.ghostAPI` mocks; the adapter (`src/platform/*.ts`) is tested with `@tauri-apps/api` mocked (`tauriPlatform.test.tsx`, `tauriStores.test.ts`).
 - **Whisper and Ollama** are external services — mock their responses via `ghostAPI` mocks.
-- **Audio APIs** (`AudioContext`, `MediaStream`, `mediaDevices`) are stubbed in `setup.ts`.
+- **Native audio**: `setup.ts` mocks `ghostAPI.nativeAudio`; `nativeAudio().emit(segment(...))` (`fixtures.ts`) plays a phrase as Rust sends it.
 - **New components**: add a `src/__tests__/ComponentName.test.tsx` — see `MessageBubble.test.tsx` as a reference.
 - **Settings fixtures**: use `makeSettings(overrides)` from `src/__tests__/fixtures.ts` (real defaults; `systemPrompt` / `suggestReplyPrompt` overrides go to the General preset).
-- **Pure logic** in `src/lib/` gets its own `*.test.ts` (see `segmenter.test.ts`, `presets.test.ts`, `whisper.test.ts`, `notes.test.ts`, `mergeSettings.test.ts`).
+- **Pure logic** in `src/lib/` gets its own `*.test.ts` (see `presets.test.ts`, `whisper.test.ts`, `notes.test.ts`, `mergeSettings.test.ts`).
 
 ## Security Constraints
 

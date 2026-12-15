@@ -115,15 +115,12 @@ export interface GhostAPI {
   // that isn't downloaded answers 'missing' (no network) unless
   // `allowDownload` is true, which only a user's click may pass.
   whisperLoad: (model: string, allowDownload?: boolean) => Promise<{ status: string; model?: string; error?: string }>
-  // `language` is a TRANSCRIPTION_LANGUAGES id ('auto' = detect)
-  whisperTranscribe: (audioBuffer: ArrayBuffer, language: string) => Promise<{ success: boolean; text?: string; error?: string }>
   whisperStatus: () => Promise<{ status: string; model?: string; error?: string }>
   onWhisperProgress: (callback: (data: { status: string; message: string; progress: number; model?: string }) => void) => () => void
 
   // Speaker embedding (diarization). Downloads only with `allowDownload`
   // (a user's click); otherwise a missing model answers 'missing'.
   embedLoad: (allowDownload?: boolean) => Promise<{ status: string; error?: string }>
-  embedSpeaker: (audioBuffer: ArrayBuffer) => Promise<{ success: boolean; embedding?: number[]; error?: string }>
   embedStatus: () => Promise<{ status: string; error?: string }>
   onEmbedProgress: (callback: (data: { status: string; message: string; progress: number }) => void) => () => void
 
@@ -148,9 +145,8 @@ export interface GhostAPI {
   onToggleCompact: (callback: () => void) => () => void // compact-mode shortcut / tray
 
   // Capture, segmenting and Whisper run in the app process and phrases arrive
-  // already transcribed (see useNativeAudioGraph). Optional so a ghostAPI
-  // without it (tests) uses the Web Audio path.
-  nativeAudio?: NativeAudioAPI
+  // already transcribed and labeled (see useNativeAudioGraph)
+  nativeAudio: NativeAudioAPI
 }
 
 export interface NativeAudioAPI {
@@ -159,6 +155,12 @@ export interface NativeAudioAPI {
   // Resolves once the last phrase and the queue are transcribed
   stop: () => Promise<void>
   onEvent: (callback: (event: NativeAudioEvent) => void) => () => void
+  // A new transcript (Clear): speakers and echo memory start over
+  reset: () => Promise<void>
+  // Speakers mode on/off and its separation threshold (applies to the next phrase)
+  setSpeakers: (enabled: boolean, threshold: number) => Promise<void>
+  // The user named two labels the same: `from`'s voice joins `to`
+  mergeSpeakers: (from: string, to: string) => Promise<void>
 }
 
 export type NativeAudioEvent =
@@ -174,8 +176,12 @@ export type NativeAudioEvent =
       transcribe_ms: number
       queued: number
       ended_at: number
-      // voice fingerprint of a system-audio phrase once the speaker model is loaded
-      embedding?: number[]
+      // 'You', 'A', 'B'…, 'Other' while Speakers is on (clustered in Rust)
+      speaker?: string
+      // a system phrase that reads as a question (Questions mode)
+      question?: boolean
+      // mic text shown just before that was this phrase's echo (Both mode)
+      retract?: string
     }
   | { type: 'skipped'; channel: 'mic' | 'system'; reason: string }
   | { type: 'error'; message: string }

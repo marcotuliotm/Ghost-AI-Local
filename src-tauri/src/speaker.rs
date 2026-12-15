@@ -1,8 +1,8 @@
 //! Speaker embeddings for "Speakers" mode: the same model as the Electron app
 //! (`Xenova/wavlm-base-plus-sv`, ONNX, fp32), run in this process by tract
 //! (pure Rust, no ONNX Runtime library). Each system-audio phrase gets an
-//! L2-normalized 512-value voice fingerprint that the UI clusters into A/B/C
-//! (`SpeakerClusterer` in src/lib/diarization.ts).
+//! L2-normalized 512-value voice fingerprint that `diarize.rs` clusters into
+//! A/B/C (`SpeakerClusterer`).
 //!
 //! The model is compiled for a fixed 4 s input: tract can't plan this graph
 //! with a symbolic length, and a fixed shape is faster anyway. Shorter phrases

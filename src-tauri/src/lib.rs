@@ -1,4 +1,5 @@
 pub mod capture;
+pub mod diarize;
 pub mod docs;
 pub mod engine;
 pub mod gemma;

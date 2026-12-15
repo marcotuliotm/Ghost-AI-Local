@@ -37,7 +37,7 @@ export function Onboarding({ isConnected, ollamaConnected = isConnected, connect
   const [screenStatus, setScreenStatus] = useState<PermissionStatus>('unknown')
   const [checking, setChecking] = useState(false)
   // Passive: the overlay's AudioCapture loads the model; this only reports progress
-  const whisper = useWhisper(settings.whisperModel, settings.transcriptionLanguage)
+  const whisper = useWhisper(settings.whisperModel)
 
   const refreshPermissions = useCallback(async () => {
     try {

@@ -16,6 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 mod desktop;
 
 use ghost_ai::capture::{Capture, Source};
+use ghost_ai::diarize::Labeler;
 use ghost_ai::engine::{rss_mb, ChatRequest, Engine, Event, DEFAULT_CONTEXT, IDLE_UNLOAD};
 use ghost_ai::gemma::Message;
 use ghost_ai::http;
@@ -50,6 +51,8 @@ struct AppState {
     sessions: OnceLock<SessionStore>,
     /// Speaker model (Speakers mode), shared with the capture pipeline
     speaker: ghost_ai::speaker::SpeakerSlot,
+    /// Speakers, echo and questions for the transcript being recorded
+    labeler: Arc<Labeler>,
     /// idle | loading | ready | error, and the error
     speaker_status: Mutex<(&'static str, Option<String>)>,
 }
@@ -539,8 +542,34 @@ fn audio_start(app: AppHandle, state: State<'_, AppState>, source: Source, langu
     if !whisper_installed(&dir, entry) {
         return Err("The Whisper model isn't downloaded yet".into());
     }
+    // A new transcript: speakers and echo memory start over
+    let labeler = state.labeler.clone();
+    labeler.reset(source == Source::Both);
     let events = app.clone();
     let sink: ghost_ai::listen::EventSink = Arc::new(move |e: ListenEvent| {
+        let e = match e {
+            ListenEvent::Segment { channel, text, language, audio_ms, transcribe_ms, queued, ended_at, embedding, .. } => {
+                // Mic echo of the call (Both mode) never reaches the UI
+                let Some(l) = labeler.label(channel, &text, ended_at, embedding.as_deref()) else {
+                    let _ = events.emit("listen-event", ListenEvent::Skipped { channel, reason: "echo".into() });
+                    return;
+                };
+                ListenEvent::Segment {
+                    channel,
+                    text,
+                    language,
+                    audio_ms,
+                    transcribe_ms,
+                    queued,
+                    ended_at,
+                    embedding: None,
+                    speaker: l.speaker,
+                    question: l.question,
+                    retract: l.retract,
+                }
+            }
+            other => other,
+        };
         let _ = events.emit("listen-event", e);
     });
     // Capture first (fails fast without a permission or a device); audio is
@@ -701,6 +730,24 @@ fn schedule_restart(restart: &Arc<Restart>, message: String) {
 
 /// Stop capturing; the last phrase and the queue are still transcribed, then
 /// this resolves (and `listen-event` { type: "stopped" } is sent).
+/// Speakers mode on/off and its separation threshold (read for the next phrase)
+#[tauri::command]
+fn speakers_set(state: State<'_, AppState>, enabled: bool, threshold: Option<f32>) {
+    state.labeler.set_speakers(enabled, threshold);
+}
+
+/// The user named two labels the same: one person, so `from`'s voice joins `to`
+#[tauri::command]
+fn speakers_merge(state: State<'_, AppState>, from: String, to: String) {
+    state.labeler.merge(&from, &to);
+}
+
+/// The transcript was cleared: speakers and echo memory start over
+#[tauri::command]
+fn transcript_reset(state: State<'_, AppState>) {
+    state.labeler.clear();
+}
+
 #[tauri::command]
 async fn audio_stop(app: AppHandle) {
     let taken = app.state::<AppState>().listening.lock().unwrap().take();
@@ -957,6 +1004,7 @@ fn main() {
                 listening: Mutex::new(None),
                 sessions: OnceLock::new(),
                 speaker: Default::default(),
+                labeler: Arc::default(),
                 speaker_status: Mutex::new(("idle", None)),
             });
             #[cfg(target_os = "macos")]
@@ -993,6 +1041,9 @@ fn main() {
             speaker_status,
             audio_start,
             audio_stop,
+            speakers_set,
+            speakers_merge,
+            transcript_reset,
             save_text_file,
             sessions_status,
             sessions_legacy_scan,

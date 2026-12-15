@@ -1,11 +1,8 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { useWhisper } from '../hooks/useWhisper'
-import { useAudioGraph, type AudioSource } from '../hooks/useAudioGraph'
-import { useNativeAudioGraph } from '../hooks/useNativeAudioGraph'
-import { useTranscriptionQueue, type QueuedSegment } from '../hooks/useTranscriptionQueue'
+import { useNativeAudioGraph, type AudioSource, type NativeSegment } from '../hooks/useNativeAudioGraph'
 import { useDiarization } from '../hooks/useDiarization'
 import { useAutoSend } from '../hooks/useAutoSend'
-import { hasAudioEnergy, isHallucination, resampleTo16kHz } from '../lib/audio'
 import {
   appendToSegments,
   displaySpeaker,
@@ -17,8 +14,6 @@ import {
   type SpeakerNames,
   type TranscriptSegment,
 } from '../lib/transcript'
-import { EchoFilter } from '../lib/echo'
-import { isQuestion, QUESTION_COOLDOWN_MS } from '../lib/questions'
 import { transcriptTail } from '../lib/context'
 import { DEFAULT_TRANSCRIPTION_LANGUAGE, DEFAULT_WHISPER_MODEL, formatModelSize, WHISPER_MODELS } from '../lib/whisper'
 import { fileStamp, suggestFilename } from '../lib/filename'
@@ -51,6 +46,11 @@ interface AudioCaptureProps {
 // excerpt to answer (the full conversation goes along as context).
 const SUGGEST_REPLY_TAIL_TOKENS = 300
 
+// After a question fires (Questions mode), ignore new ones for this long: one
+// question is often split across two phrases, and back-to-back questions
+// would flood the model
+export const QUESTION_COOLDOWN_MS = 8000
+
 // Speaker labels that can be renamed ("You" is the user, '' is unlabeled)
 const isRenamable = (label: string) => label !== '' && label !== 'You'
 
@@ -75,20 +75,12 @@ function speakerChipClass(label: string): string {
  * - Both: mic + system, captured on separate channels (mic echo of the
  *   speakers is filtered out)
  *
- * Pieces: useAudioGraph (streams → AudioWorklet → VAD segments, auto-restart)
- * → useTranscriptionQueue (serial) → Whisper (useWhisper) + useDiarization
- * (You / A / B / C) → labeled transcript. useAutoSend and the Questions mode
- * send excerpts to the parent for reply suggestions.
+ * Pieces: the app process captures, cuts phrases, transcribes them (Whisper)
+ * and labels them (You / A / B / C, mic echo, questions) in Rust;
+ * useNativeAudioGraph delivers them and this component keeps the transcript.
+ * useWhisper and useDiarization handle the models; useAutoSend and the
+ * Questions mode send excerpts to the parent for reply suggestions.
  */
-// The app captures and transcribes in Rust (window.ghostAPI.nativeAudio). The
-// Web Audio graph + whisperTranscribe path remains for a ghostAPI without
-// nativeAudio (the tests' mock). The API never changes at runtime, so the same
-// hook runs on every render.
-function useCaptureGraph(opts: Parameters<typeof useNativeAudioGraph>[1]) {
-  const native = window.ghostAPI?.nativeAudio
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  return native ? useNativeAudioGraph(native, opts) : useAudioGraph(opts)
-}
 
 export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNotes, onTranscriptChange, isConnected, canLoadWhisper = true, settings }: AudioCaptureProps) {
   const [audioSource, setAudioSource] = useState<AudioSource>('system')
@@ -102,7 +94,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   // After Stop, offer to turn the transcript into meeting notes
   const [offerNotes, setOfferNotes] = useState(false)
 
-  // Read inside the transcription queue (outside the render cycle)
+  // Read when a phrase arrives (outside the render cycle)
   const segmentsRef = useRef<TranscriptSegment[]>([])
   const namesRef = useRef<SpeakerNames>({})
   namesRef.current = speakerNames
@@ -112,16 +104,14 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   const questionsRef = useRef(questionsMode)
   questionsRef.current = questionsMode
   const lastQuestionAtRef = useRef(0)
-  const echoRef = useRef(new EchoFilter())
-  const echoActiveRef = useRef(false)
-  // The last mic text appended (retracted if system audio turns out to repeat it)
-  const lastMicAppendRef = useRef<{ speaker: string; text: string } | null>(null)
+  // Speaker of the last mic text appended (Rust may retract it as an echo)
+  const lastMicSpeakerRef = useRef<string | null>(null)
   const transcriptScrollRef = useRef<HTMLDivElement>(null)
   const stickToBottomRef = useRef(true)
 
   const {
-    status: whisperStatus, progress, progressMessage, error: whisperError, needsReload, loadModel, downloadModel, transcribe,
-  } = useWhisper(settings.whisperModel, settings.transcriptionLanguage)
+    status: whisperStatus, progress, progressMessage, error: whisperError, needsReload, loadModel, downloadModel,
+  } = useWhisper(settings.whisperModel)
   const diarization = useDiarization(settings.speakerThreshold)
   const { enabled: diarize, setEnabled: setDiarize, embedStatus, embedProgress, loadEmbed, merge: mergeSpeaker } = diarization
 
@@ -129,7 +119,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   const transcriptText = useMemo(() => formatSegments(segments, speakerNames), [segments, speakerNames])
   const speakers = useMemo(() => transcriptSpeakers(segments, speakerNames), [segments, speakerNames])
 
-  // Update the transcript synchronously in refs too, so the queue (and Auto)
+  // Update the transcript synchronously in refs too, so new phrases (and Auto)
   // see the latest text before React re-renders.
   const updateSegments = useCallback((fn: (segs: TranscriptSegment[]) => TranscriptSegment[]) => {
     const next = fn(segmentsRef.current)
@@ -139,67 +129,47 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
     setSegments(next)
   }, [])
 
-  // Transcribe one closed speech segment and attribute it to a speaker.
-  const processSegment = useCallback(async ({ channel, audio, sampleRate, endedAt, text: nativeText, embedding }: QueuedSegment) => {
-    let resampled = audio
-    let text = nativeText?.trim()
-    // Segments from the native pipeline (Tauri) arrive already transcribed
-    if (nativeText === undefined) {
-      if (!hasAudioEnergy(audio)) return
-      resampled = await resampleTo16kHz(audio, sampleRate)
-      text = await transcribe(resampled)
+  // A phrase from Rust: already transcribed, labeled and echo-checked
+  const handleSegment = useCallback((e: NativeSegment) => {
+    const text = e.text.trim()
+    if (!text) return
+    // Both mode: the mic text shown just before was this phrase's echo
+    const micSpeaker = lastMicSpeakerRef.current
+    if (e.retract && micSpeaker !== null) {
+      const retract = e.retract
+      updateSegments(segs => removeTrailingText(segs, micSpeaker, retract))
     }
-    if (!text || text.length === 0 || isHallucination(text)) return
-
-    // Both mode without headphones: the mic also hears the speakers. Drop mic
-    // text that repeats what system audio just said, and retract the last mic
-    // text if system audio arrives with the same words afterwards.
-    if (echoActiveRef.current) {
-      const echo = echoRef.current
-      if (channel === 'mic' && echo.match('system', text, endedAt)) return
-      if (channel === 'system') {
-        const micText = echo.match('mic', text, endedAt)
-        const lastMic = lastMicAppendRef.current
-        if (micText && lastMic && lastMic.text === micText) {
-          updateSegments(segs => removeTrailingText(segs, lastMic.speaker, micText))
-          echo.forget('mic', micText)
-          lastMicAppendRef.current = null
-        }
-      }
-      echo.record(channel, text, endedAt)
-    }
-
-    const speaker = await diarization.labelFor(channel, resampled, embedding)
+    const speaker = e.speaker ?? ''
     updateSegments(segs => appendToSegments(segs, speaker, text))
-    lastMicAppendRef.current = channel === 'mic' ? { speaker, text } : null
+    lastMicSpeakerRef.current = e.channel === 'mic' ? speaker : null
 
     // Questions mode: answer as soon as the other side asks something
     const now = Date.now()
-    if (channel === 'system' && questionsRef.current && isQuestion(text) && now - lastQuestionAtRef.current >= QUESTION_COOLDOWN_MS) {
+    if (e.question && questionsRef.current && now - lastQuestionAtRef.current >= QUESTION_COOLDOWN_MS) {
       const label = speaker ? `${displaySpeaker(speaker, namesRef.current)}: ` : ''
       if (onTranscriptionRef.current(`${label}${text}`) !== false) {
         lastQuestionAtRef.current = now
         // Auto shouldn't send the same question again
-        markAutoSent(lastTranscriptRef.current)
+        markAutoSentRef.current(lastTranscriptRef.current)
       }
     }
-  }, [transcribe, diarization.labelFor, updateSegments])
+  }, [updateSegments])
 
-  const queue = useTranscriptionQueue(processSegment)
-  const graph = useCaptureGraph({
-    onSegment: queue.enqueue,
+  const graph = useNativeAudioGraph(window.ghostAPI.nativeAudio, {
+    onSegment: handleSegment,
     maxSegmentSeconds: settings.transcriptionInterval,
     whisperModel: settings.whisperModel ?? DEFAULT_WHISPER_MODEL,
     language: settings.transcriptionLanguage ?? DEFAULT_TRANSCRIPTION_LANGUAGE,
   })
-  const { status, errorMsg, setErrorMsg, audioLevel, duration, streamDied } = graph
-  const isTranscribing = queue.isTranscribing
+  const { status, errorMsg, setErrorMsg, audioLevel, duration } = graph
 
   const autoSend = useAutoSend(status === 'listening', () => lastTranscriptRef.current, delta => onTranscriptionRef.current(delta))
   const { enabled: autoSendOn, setEnabled: setAutoSend, intervalSec: autoSendInterval, changeInterval, markSent: markAutoSent } = autoSend
+  const markAutoSentRef = useRef(markAutoSent)
+  markAutoSentRef.current = markAutoSent
 
   // A model switch can't happen mid-recording: the pipeline in use would be
-  // disposed. It is applied once capture stops (and the queue has drained).
+  // disposed. It is applied once capture stops.
   const isCapturing = status === 'listening' || status === 'requesting'
 
   // Load Whisper on mount, and reload when the model is changed in Settings
@@ -232,15 +202,15 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
     stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 16
   }, [])
 
-  const resetTranscript = useCallback(() => {
+  // `native`: also tell Rust (Clear); a new recording resets it there itself
+  const resetTranscript = useCallback((native = true) => {
     updateSegments(() => [])
     lastTranscriptRef.current = ''
     setSpeakerNames({})
     setRenaming(null)
-    diarization.reset()
-    echoRef.current.reset()
-    lastMicAppendRef.current = null
-  }, [updateSegments, diarization.reset])
+    lastMicSpeakerRef.current = null
+    if (native) window.ghostAPI.nativeAudio.reset().catch(() => {})
+  }, [updateSegments])
 
   const startCapture = useCallback(async () => {
     if (whisperStatus !== 'ready') {
@@ -248,20 +218,17 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
       return
     }
     await graph.start(audioSource, () => {
-      echoActiveRef.current = audioSource === 'both'
       setOfferNotes(false)
-      queue.clear()
-      resetTranscript()
+      resetTranscript(false)
     })
-  }, [whisperStatus, audioSource, graph.start, queue.clear, resetTranscript, setErrorMsg])
+  }, [whisperStatus, audioSource, graph.start, resetTranscript, setErrorMsg])
 
   const handleStop = useCallback(async () => {
+    // Resolves once Rust transcribed the phrase in progress and its queue
     await graph.stop()
-    // Transcribe the phrase in progress plus anything still queued
-    await queue.drain()
     graph.finish()
     if (lastTranscriptRef.current.trim()) setOfferNotes(true)
-  }, [graph.stop, graph.finish, queue.drain])
+  }, [graph.stop, graph.finish])
 
   // Manual Suggest reply answers the most recent part of the conversation
   const handleSendTranscript = useCallback(() => {
@@ -543,15 +510,9 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
                 />
               ))}
             </div>
-            {streamDied ? (
-              <span className="text-subhead text-ghost-warning animate-pulse">Reconnecting audio...</span>
-            ) : isTranscribing ? (
-              <span className="text-subhead text-ghost-accent animate-pulse">Transcribing...</span>
-            ) : (
-              <span className="text-subhead text-ghost-text-muted">
-                {audioSource === 'mic' ? 'Mic' : audioSource === 'system' ? 'System' : 'Mic+System'}
-              </span>
-            )}
+            <span className="text-subhead text-ghost-text-muted">
+              {audioSource === 'mic' ? 'Mic' : audioSource === 'system' ? 'System' : 'Mic+System'}
+            </span>
           </>
         )}
 

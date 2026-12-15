@@ -1,5 +1,5 @@
-//! Energy-based voice-activity segmenter — a port of the Electron app's
-//! `src/lib/segmenter.ts`, same constants and behaviour.
+//! Energy-based voice-activity segmenter (first written in TypeScript for the
+//! Electron app, which this replaced).
 //!
 //! Audio is fed in arbitrary-sized blocks and analysed in 20 ms frames. A frame
 //! is speech when its RMS is well above an adaptive noise floor. A segment

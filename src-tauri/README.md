@@ -78,7 +78,8 @@ which Tauri bundles.
 | `src-tauri/src/engine.rs` / `gemma.rs` | In-process Gemma 4: one thread owns the model, prompt-prefix reuse, sampling, stop, idle unload; prompt format and reasoning parser |
 | `src-tauri/src/models.rs` | Gemma catalog, model folders, resumable huggingface.co downloads |
 | `src-tauri/src/capture.rs` | Microphone (`cpal`) and system audio (ScreenCaptureKit, macOS 13+) → 16 kHz mono per channel |
-| `src-tauri/src/segmenter.rs` / `listen.rs` | VAD (port of `src/lib/segmenter.ts`) → serial Whisper queue → `listen-event`s |
+| `src-tauri/src/segmenter.rs` / `listen.rs` | VAD → serial Whisper queue → `listen-event`s |
+| `src-tauri/src/diarize.rs` | Each phrase's speaker (voice clustering A/B/C), mic echo in Both mode (dropped or retracted) and question flag |
 | `src-tauri/src/whisper.rs` + `whisper.cpp/` | Vendored whisper.cpp 1.8.3 + a C shim, compiled by `build.rs` against llama.cpp's ggml |
 
 **One ggml for both.** whisper.cpp and llama.cpp each ship their own ggml,

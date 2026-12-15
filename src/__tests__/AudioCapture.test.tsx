@@ -1,6 +1,7 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { AudioCapture } from '../components/AudioCapture'
+import { nativeAudio, segment } from './fixtures'
 
 const defaultProps = {
   onTranscription: vi.fn(),
@@ -87,101 +88,6 @@ describe('AudioCapture', () => {
     })
   })
 
-  describe('capture pipeline', () => {
-    const makeReady = () => {
-      window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready' })
-      window.ghostAPI.whisperLoad = vi.fn().mockResolvedValue({ status: 'ready' })
-    }
-
-    // 16 kHz context so the test needs no OfflineAudioContext resampling
-    const tone = (n: number) => Float32Array.from({ length: n }, (_, i) => 0.2 * Math.sin(i / 5))
-
-    it('should transcribe a phrase once a pause closes it (ScriptProcessor fallback)', async () => {
-      makeReady()
-      const processors: any[] = []
-      const Base = (globalThis as any).AudioContext
-      class Ctx16k extends Base {
-        sampleRate = 16000
-        createScriptProcessor() {
-          const p = { connect: vi.fn(), disconnect: vi.fn(), onaudioprocess: null as any }
-          processors.push(p)
-          return p
-        }
-      }
-      ;(globalThis as any).AudioContext = Ctx16k
-      try {
-        render(<AudioCapture {...defaultProps} />)
-        fireEvent.click(await screen.findByText('Mic'))
-        fireEvent.click(await screen.findByTitle(/Transcribe/))
-        await waitFor(() => expect(processors).toHaveLength(1))
-
-        const send = (data: Float32Array) =>
-          processors[0].onaudioprocess({ inputBuffer: { getChannelData: () => data } })
-        // 1 s of speech: still open, nothing transcribed yet
-        for (let i = 0; i < 4; i++) send(tone(4096))
-        expect(window.ghostAPI.whisperTranscribe).not.toHaveBeenCalled()
-        // ~1 s of silence closes the segment
-        for (let i = 0; i < 4; i++) send(new Float32Array(4096))
-
-        await waitFor(() => expect(window.ghostAPI.whisperTranscribe).toHaveBeenCalledTimes(1))
-        expect(await screen.findByText('transcribed text')).toBeInTheDocument()
-      } finally {
-        ;(globalThis as any).AudioContext = Base
-      }
-    })
-
-    it('should use an AudioWorklet when the context supports it', async () => {
-      makeReady()
-      const addModule = vi.fn().mockResolvedValue(undefined)
-      const workletNodes: any[] = []
-      const Base = (globalThis as any).AudioContext
-      class WorkletCtx extends Base {
-        audioWorklet = { addModule }
-      }
-      ;(globalThis as any).AudioContext = WorkletCtx
-      ;(globalThis as any).AudioWorkletNode = class {
-        port = { onmessage: null as any }
-        connect = vi.fn()
-        disconnect = vi.fn()
-        constructor(_ctx: unknown, public name: string) { workletNodes.push(this) }
-      }
-      const createObjectURL = vi.fn().mockReturnValue('blob:worklet')
-      const revokeObjectURL = vi.fn()
-      Object.assign(URL, { createObjectURL, revokeObjectURL })
-      try {
-        render(<AudioCapture {...defaultProps} />)
-        fireEvent.click(await screen.findByText('Mic'))
-        fireEvent.click(await screen.findByTitle(/Transcribe/))
-
-        await waitFor(() => expect(workletNodes).toHaveLength(1))
-        expect(addModule).toHaveBeenCalledWith('blob:worklet')
-        expect(revokeObjectURL).toHaveBeenCalledWith('blob:worklet')
-        expect(workletNodes[0].name).toBe('ghost-capture')
-        expect(typeof workletNodes[0].port.onmessage).toBe('function')
-      } finally {
-        ;(globalThis as any).AudioContext = Base
-        delete (globalThis as any).AudioWorkletNode
-      }
-    })
-  })
-
-  describe('microphone permission', () => {
-    it('should show a permission error instead of capturing when mic access is denied', async () => {
-      window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready' })
-      window.ghostAPI.whisperLoad = vi.fn().mockResolvedValue({ status: 'ready' })
-      window.ghostAPI.requestMicPermission = vi.fn().mockResolvedValue({ granted: false })
-      const getUserMedia = vi.mocked(navigator.mediaDevices.getUserMedia)
-      getUserMedia.mockClear()
-
-      render(<AudioCapture {...defaultProps} />)
-      fireEvent.click(await screen.findByText('Mic'))
-      fireEvent.click(await screen.findByTitle(/Transcribe/))
-
-      expect(await screen.findByText(/Microphone permission denied/)).toBeInTheDocument()
-      expect(getUserMedia).not.toHaveBeenCalled()
-    })
-  })
-
   describe('rendering with whisper loading', () => {
     it('should show loading state when whisper is loading', () => {
       window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'loading' })
@@ -258,30 +164,12 @@ describe('AudioCapture', () => {
   })
 
   describe('whisper model and notes', () => {
-    const tone = (n: number) => Float32Array.from({ length: n }, (_, i) => 0.2 * Math.sin(i / 5))
-
-    // Start a mic recording on a 16 kHz ScriptProcessor graph and return a
-    // function that feeds it audio.
-    async function startRecording(processors: any[]) {
+    // Start a mic recording; phrases then arrive from the native mock
+    async function startRecording() {
       fireEvent.click(await screen.findByText('Mic'))
       fireEvent.click(await screen.findByTitle(/Transcribe/))
-      await waitFor(() => expect(processors).toHaveLength(1))
-      return (data: Float32Array) => processors[0].onaudioprocess({ inputBuffer: { getChannelData: () => data } })
-    }
-
-    function use16kContext() {
-      const processors: any[] = []
-      const Base = (globalThis as any).AudioContext
-      class Ctx16k extends Base {
-        sampleRate = 16000
-        createScriptProcessor() {
-          const p = { connect: vi.fn(), disconnect: vi.fn(), onaudioprocess: null as any }
-          processors.push(p)
-          return p
-        }
-      }
-      ;(globalThis as any).AudioContext = Ctx16k
-      return { processors, restore: () => { (globalThis as any).AudioContext = Base } }
+      await waitFor(() => expect(nativeAudio().start).toHaveBeenCalled())
+      return (text: string) => act(() => nativeAudio().emit(segment('mic', text)))
     }
 
     it('should load the Whisper model chosen in Settings', async () => {
@@ -315,28 +203,20 @@ describe('AudioCapture', () => {
       await waitFor(() => expect(window.ghostAPI.whisperLoad).toHaveBeenCalled())
     })
 
-    it('should pass the transcription language to Whisper', async () => {
+    it('should pass the transcription language to the native pipeline', async () => {
       window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready', model: 'onnx-community/whisper-base' })
-      const { processors, restore } = use16kContext()
-      try {
-        render(<AudioCapture {...defaultProps} settings={{ ...defaultProps.settings, whisperModel: 'onnx-community/whisper-base', transcriptionLanguage: 'portuguese' }} />)
-        const send = await startRecording(processors)
-        for (let i = 0; i < 4; i++) send(tone(4096))
-        for (let i = 0; i < 4; i++) send(new Float32Array(4096))
-        await waitFor(() => expect(window.ghostAPI.whisperTranscribe).toHaveBeenCalledWith(expect.any(ArrayBuffer), 'portuguese'))
-      } finally {
-        restore()
-      }
+      render(<AudioCapture {...defaultProps} settings={{ ...defaultProps.settings, whisperModel: 'onnx-community/whisper-base', transcriptionLanguage: 'portuguese' }} />)
+      await startRecording()
+      expect(nativeAudio().start).toHaveBeenCalledWith(expect.objectContaining({ language: 'portuguese', model: 'onnx-community/whisper-base' }))
     })
 
     it('should defer a model switch until recording stops', async () => {
       window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready', model: 'onnx-community/whisper-tiny' })
       window.ghostAPI.whisperLoad = vi.fn().mockImplementation(async (model: string) => ({ status: 'ready', model }))
-      const { processors, restore } = use16kContext()
       const tiny = { ...defaultProps.settings, whisperModel: 'onnx-community/whisper-tiny' }
-      try {
+      {
         const { rerender } = render(<AudioCapture {...defaultProps} settings={tiny} />)
-        await startRecording(processors)
+        await startRecording()
 
         rerender(<AudioCapture {...defaultProps} settings={{ ...tiny, whisperModel: 'onnx-community/whisper-base' }} />)
         expect(await screen.findByText(/new Whisper model will load when you stop recording/)).toBeInTheDocument()
@@ -344,20 +224,16 @@ describe('AudioCapture', () => {
 
         fireEvent.click(screen.getByTitle('Stop'))
         await waitFor(() => expect(window.ghostAPI.whisperLoad).toHaveBeenCalledWith('onnx-community/whisper-base', false))
-      } finally {
-        restore()
       }
     })
 
     it('should offer meeting notes after Stop and via the Notes button', async () => {
       window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready' })
       const onNotes = vi.fn()
-      const { processors, restore } = use16kContext()
-      try {
+      {
         render(<AudioCapture {...defaultProps} onNotes={onNotes} />)
-        const send = await startRecording(processors)
-        for (let i = 0; i < 4; i++) send(tone(4096))
-        for (let i = 0; i < 4; i++) send(new Float32Array(4096))
+        const say = await startRecording()
+        say('transcribed text')
         expect(await screen.findByText('transcribed text')).toBeInTheDocument()
 
         // Notes sits in the action row next to Summarize / Summary PT
@@ -370,40 +246,31 @@ describe('AudioCapture', () => {
         fireEvent.click(screen.getByText('Generate notes'))
         expect(onNotes).toHaveBeenCalledTimes(2)
         expect(screen.queryByText(/Generate meeting notes\?/)).toBeNull()
-      } finally {
-        restore()
       }
     })
 
     it('should let the notes offer be dismissed', async () => {
       window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready' })
-      const { processors, restore } = use16kContext()
-      try {
+      {
         render(<AudioCapture {...defaultProps} onNotes={vi.fn()} />)
-        const send = await startRecording(processors)
-        for (let i = 0; i < 4; i++) send(tone(4096))
-        for (let i = 0; i < 4; i++) send(new Float32Array(4096))
+        const say = await startRecording()
+        say('transcribed text')
         await screen.findByText('transcribed text')
         fireEvent.click(screen.getByTitle('Stop'))
         await screen.findByText(/Generate meeting notes\?/)
         fireEvent.click(screen.getByTitle('Dismiss'))
         expect(screen.queryByText(/Generate meeting notes\?/)).toBeNull()
-      } finally {
-        restore()
       }
     })
 
     it('should not offer notes after stopping with no transcript', async () => {
       window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready' })
-      const { processors, restore } = use16kContext()
-      try {
+      {
         render(<AudioCapture {...defaultProps} onNotes={vi.fn()} />)
-        await startRecording(processors)
+        await startRecording()
         fireEvent.click(screen.getByTitle('Stop'))
         await screen.findByTitle(/Transcribe/)
         expect(screen.queryByText(/Generate meeting notes\?/)).toBeNull()
-      } finally {
-        restore()
       }
     })
   })

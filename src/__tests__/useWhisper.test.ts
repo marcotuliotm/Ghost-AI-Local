@@ -159,63 +159,6 @@ describe('useWhisper', () => {
     })
   })
 
-  describe('transcribe', () => {
-    it('should return transcribed text on success', async () => {
-      window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready' })
-      window.ghostAPI.whisperTranscribe = vi.fn().mockResolvedValue({ success: true, text: 'hello world' })
-      const { result } = renderHook(() => useWhisper())
-
-      await waitFor(() => expect(result.current.status).toBe('ready'))
-
-      let text = ''
-      await act(async () => {
-        text = await result.current.transcribe(new Float32Array([0.1, 0.2, 0.3]))
-      })
-
-      expect(text).toBe('hello world')
-      expect(window.ghostAPI.whisperTranscribe).toHaveBeenCalled()
-    })
-
-    it('should throw if not ready', async () => {
-      window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'idle' })
-      const { result } = renderHook(() => useWhisper())
-
-      await expect(
-        act(async () => {
-          await result.current.transcribe(new Float32Array([0.1]))
-        })
-      ).rejects.toThrow('Whisper not loaded')
-    })
-
-    it('should return empty string for empty audio', async () => {
-      window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready' })
-      const { result } = renderHook(() => useWhisper())
-
-      await waitFor(() => expect(result.current.status).toBe('ready'))
-
-      let text = ''
-      await act(async () => {
-        text = await result.current.transcribe(new Float32Array([]))
-      })
-
-      expect(text).toBe('')
-    })
-
-    it('should throw on transcription error', async () => {
-      window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready' })
-      window.ghostAPI.whisperTranscribe = vi.fn().mockResolvedValue({ success: false, error: 'ONNX runtime error' })
-      const { result } = renderHook(() => useWhisper())
-
-      await waitFor(() => expect(result.current.status).toBe('ready'))
-
-      await expect(
-        act(async () => {
-          await result.current.transcribe(new Float32Array([0.1, 0.2]))
-        })
-      ).rejects.toThrow('ONNX runtime error')
-    })
-  })
-
   describe('progress callback', () => {
     it('should update progress on download events', async () => {
       let progressCallback: any = null
@@ -273,10 +216,10 @@ describe('useWhisper', () => {
     })
   })
 
-  describe('model and language', () => {
+  describe('model', () => {
     it('should load the requested model', async () => {
       window.ghostAPI.whisperLoad = vi.fn().mockResolvedValue({ status: 'ready', model: 'onnx-community/whisper-small' })
-      const { result } = renderHook(() => useWhisper('onnx-community/whisper-small', 'portuguese'))
+      const { result } = renderHook(() => useWhisper('onnx-community/whisper-small'))
       await act(async () => {
         await result.current.loadModel()
       })
@@ -285,31 +228,11 @@ describe('useWhisper', () => {
       expect(result.current.needsReload).toBe(false)
     })
 
-    it('should pass the current language with each transcription', async () => {
-      window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready', model: 'onnx-community/whisper-base' })
-      const { result, rerender } = renderHook(
-        ({ lang }) => useWhisper('onnx-community/whisper-base', lang),
-        { initialProps: { lang: 'portuguese' } },
-      )
-      await waitFor(() => expect(result.current.status).toBe('ready'))
-
-      await act(async () => {
-        await result.current.transcribe(new Float32Array([0.1, 0.2]))
-      })
-      expect(window.ghostAPI.whisperTranscribe).toHaveBeenLastCalledWith(expect.any(ArrayBuffer), 'portuguese')
-
-      rerender({ lang: 'auto' })
-      await act(async () => {
-        await result.current.transcribe(new Float32Array([0.1, 0.2]))
-      })
-      expect(window.ghostAPI.whisperTranscribe).toHaveBeenLastCalledWith(expect.any(ArrayBuffer), 'auto')
-    })
-
     it('should flag a reload when a different model is selected, then load it', async () => {
       window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready', model: 'onnx-community/whisper-tiny' })
       window.ghostAPI.whisperLoad = vi.fn().mockResolvedValue({ status: 'ready', model: 'onnx-community/whisper-base' })
       const { result, rerender } = renderHook(
-        ({ model }) => useWhisper(model, 'english'),
+        ({ model }) => useWhisper(model),
         { initialProps: { model: 'onnx-community/whisper-tiny' } },
       )
       await waitFor(() => expect(result.current.loadedModel).toBe('onnx-community/whisper-tiny'))
@@ -331,7 +254,7 @@ describe('useWhisper', () => {
         progressCallback = cb
         return () => {}
       })
-      const { result } = renderHook(() => useWhisper('onnx-community/whisper-base.en', 'english'))
+      const { result } = renderHook(() => useWhisper('onnx-community/whisper-base.en'))
       act(() => {
         progressCallback({ status: 'ready', message: 'Whisper ready', progress: 100, model: 'onnx-community/whisper-base.en' })
       })

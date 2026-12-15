@@ -370,15 +370,12 @@ export const tauriGhostAPI: GhostAPI = {
     await whisperProgress.whenListening()
     return invoke('whisper_load', { model, allowDownload })
   },
-  // Transcription happens in the Rust capture pipeline (nativeAudio)
-  whisperTranscribe: async () => ({ success: false, error: 'Transcription runs in the native audio pipeline' }),
   whisperStatus: () => invoke('whisper_status'),
   onWhisperProgress: cb => whisperProgress.subscribe(cb),
 
   // Speaker separation: the Rust pipeline embeds each system-audio phrase
-  // once the model is loaded and sends it with the phrase (nativeAudio)
+  // once the model is loaded and labels it (diarize.rs)
   embedLoad: (allowDownload = false) => invoke('speaker_load', { allowDownload }),
-  embedSpeaker: async () => ({ success: false, error: 'Speaker embeddings run in the native audio pipeline' }),
   embedStatus: () => invoke('speaker_status'),
   onEmbedProgress: cb => embedProgress.subscribe(cb),
 
@@ -418,6 +415,9 @@ export const tauriGhostAPI: GhostAPI = {
     },
     stop: () => invoke('audio_stop'),
     onEvent: cb => listenEvents.subscribe(cb),
+    reset: () => invoke('transcript_reset'),
+    setSpeakers: (enabled, threshold) => invoke('speakers_set', { enabled, threshold }),
+    mergeSpeakers: (from, to) => invoke('speakers_merge', { from, to }),
   },
 }
 

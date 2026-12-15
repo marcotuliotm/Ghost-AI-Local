@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom'
 import { vi } from 'vitest'
+import type { NativeAudioEvent } from '../types'
 
 // Mock crypto.randomUUID
 Object.defineProperty(globalThis, 'crypto', {
@@ -13,6 +14,24 @@ Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: 
 
 // Mock scrollIntoView (not available in jsdom)
 Element.prototype.scrollIntoView = vi.fn()
+
+// Capture + Whisper + labels run in Rust; tests play its events with `emit`
+// (see emitSegment in fixtures.ts)
+function createMockNativeAudio() {
+  const listeners = new Set<(e: NativeAudioEvent) => void>()
+  return {
+    start: vi.fn().mockResolvedValue(undefined),
+    stop: vi.fn().mockResolvedValue(undefined),
+    reset: vi.fn().mockResolvedValue(undefined),
+    setSpeakers: vi.fn().mockResolvedValue(undefined),
+    mergeSpeakers: vi.fn().mockResolvedValue(undefined),
+    onEvent: vi.fn((cb: (e: NativeAudioEvent) => void) => {
+      listeners.add(cb)
+      return () => { listeners.delete(cb) }
+    }),
+    emit: (e: NativeAudioEvent) => listeners.forEach(cb => cb(e)),
+  }
+}
 
 // Mock window.ghostAPI
 const createMockGhostAPI = () => ({
@@ -56,10 +75,8 @@ const createMockGhostAPI = () => ({
   requestMicPermission: vi.fn().mockResolvedValue({ granted: true }),
   getMicStatus: vi.fn().mockResolvedValue({ status: 'granted' }),
   whisperLoad: vi.fn().mockResolvedValue({ status: 'ready' }),
-  whisperTranscribe: vi.fn().mockResolvedValue({ success: true, text: 'transcribed text' }),
   whisperStatus: vi.fn().mockResolvedValue({ status: 'idle' }),
   embedLoad: vi.fn().mockResolvedValue({ status: 'ready' }),
-  embedSpeaker: vi.fn().mockResolvedValue({ success: true, embedding: [0.1, 0.2, 0.3] }),
   embedStatus: vi.fn().mockResolvedValue({ status: 'idle' }),
   saveConversation: vi.fn().mockResolvedValue({ success: true, path: '/test/path.txt' }),
   settingsLoad: vi.fn().mockResolvedValue({ settings: null }),
@@ -72,6 +89,7 @@ const createMockGhostAPI = () => ({
   onFocusInput: vi.fn().mockReturnValue(() => {}),
   onOpenSettings: vi.fn().mockReturnValue(() => {}),
   onOverlayVisibility: vi.fn().mockReturnValue(() => {}),
+  nativeAudio: createMockNativeAudio(),
 })
 
 Object.defineProperty(window, 'ghostAPI', {
@@ -83,56 +101,3 @@ Object.defineProperty(window, 'ghostAPI', {
 beforeEach(() => {
   ;(window as any).ghostAPI = createMockGhostAPI()
 })
-
-// Mock MediaStream
-class MockMediaStream {
-  getTracks() { return [] }
-  getAudioTracks() { return [] }
-  getVideoTracks() { return [] }
-  addTrack() {}
-  removeTrack() {}
-  clone() { return new MockMediaStream() }
-}
-;(globalThis as any).MediaStream = MockMediaStream
-
-// Mock MediaDevices
-Object.defineProperty(navigator, 'mediaDevices', {
-  value: {
-    getUserMedia: vi.fn().mockResolvedValue(new MockMediaStream()),
-    getDisplayMedia: vi.fn().mockResolvedValue(new MockMediaStream()),
-  },
-  writable: true,
-})
-
-// Mock AudioContext
-class MockAudioContext {
-  sampleRate = 48000
-  createAnalyser() {
-    return {
-      connect: vi.fn(),
-      frequencyBinCount: 1024,
-      getByteFrequencyData: vi.fn(),
-      fftSize: 2048,
-    }
-  }
-  createScriptProcessor() {
-    return {
-      connect: vi.fn(),
-      disconnect: vi.fn(),
-      onaudioprocess: null,
-    }
-  }
-  createMediaStreamSource() {
-    return { connect: vi.fn() }
-  }
-  createChannelMerger() {
-    return { connect: vi.fn() }
-  }
-  close() {}
-  get destination() {
-    return {}
-  }
-}
-
-;(globalThis as any).AudioContext = MockAudioContext
-;(globalThis as any).webkitAudioContext = MockAudioContext
