@@ -284,8 +284,8 @@ describe('SettingsPanel', () => {
       render(<SettingsPanel {...defaultProps} />)
       const select = screen.getByLabelText('Whisper model') as HTMLSelectElement
       expect(select.value).toBe('onnx-community/whisper-base')
-      expect(screen.getByRole('option', { name: 'Base (multilingual) — ~290 MB' })).toBeInTheDocument()
-      expect(screen.getByRole('option', { name: 'Small (English only) — ~970 MB' })).toBeInTheDocument()
+      expect(screen.getByRole('option', { name: 'Base (multilingual) — ~148 MB' })).toBeInTheDocument()
+      expect(screen.getByRole('option', { name: 'Small (English only) — ~488 MB' })).toBeInTheDocument()
     })
 
     it('should save the Whisper model and transcription language', () => {

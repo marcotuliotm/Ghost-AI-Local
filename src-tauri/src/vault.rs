@@ -1,0 +1,231 @@
+//! Encrypted session files (Settings > Privacy > "Save session history").
+//! One file per session in `<data>/sessions/<uuid>.json`, readable by this
+//! user only, holding `{ version: 2, encrypted: base64(nonce || AES-256-GCM) }`.
+//! The 256-bit key is created on first use and kept in the macOS Keychain
+//! (item "Ghost AI Sessions"), so the files can't be read by copying them.
+//! Without a key store nothing is saved (as in the Electron version).
+//!
+//! The session logic (sanitizing, search, deleted ids) stays in TypeScript
+//! (`src/platform/tauriSessions.ts`, reusing `src/lib/sessions.ts`).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng};
+use aes_gcm::{Aes256Gcm, Key, Nonce};
+use base64::Engine as _;
+use serde_json::{json, Value};
+
+const FILE_VERSION: u64 = 2;
+const NONCE_LEN: usize = 12;
+
+#[cfg(target_os = "macos")]
+const KEYCHAIN_SERVICE: &str = "Ghost AI Sessions";
+#[cfg(target_os = "macos")]
+const KEYCHAIN_ACCOUNT: &str = "ghost-ai";
+
+pub struct Vault {
+    dir: PathBuf,
+    key: Option<[u8; 32]>,
+}
+
+/// Session ids are UUIDs, so they can't name other paths
+pub fn is_valid_id(id: &str) -> bool {
+    let parts: Vec<&str> = id.split('-').collect();
+    parts.len() == 5
+        && parts.iter().zip([8, 4, 4, 4, 12]).all(|(p, n)| p.len() == n && p.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+fn b64() -> base64::engine::GeneralPurpose {
+    base64::engine::general_purpose::STANDARD
+}
+
+/// The key from the system key store, created there on first use. `None`
+/// when there is no key store (then nothing is saved). For tests on other
+/// systems, `GHOST_TEST_SESSION_KEY` (base64, 32 bytes) stands in for it.
+pub fn system_key() -> Option<[u8; 32]> {
+    if let Some(k) = std::env::var_os("GHOST_TEST_SESSION_KEY") {
+        return b64().decode(k.to_string_lossy().as_bytes()).ok()?.try_into().ok();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT).ok()?;
+        match entry.get_password() {
+            Ok(stored) => b64().decode(stored.trim()).ok()?.try_into().ok(),
+            Err(keyring::Error::NoEntry) => {
+                let key: [u8; 32] = Aes256Gcm::generate_key(OsRng).into();
+                entry.set_password(&b64().encode(key)).ok()?;
+                Some(key)
+            }
+            Err(_) => None,
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
+impl Vault {
+    pub fn new(dir: PathBuf, key: Option<[u8; 32]>) -> Self {
+        Self { dir, key }
+    }
+
+    pub fn encrypted(&self) -> bool {
+        self.key.is_some()
+    }
+
+    fn cipher(&self) -> Result<Aes256Gcm, String> {
+        let key = self.key.ok_or("Encryption is not available on this system, so sessions are not saved.")?;
+        Ok(Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key)))
+    }
+
+    fn file(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{id}.json"))
+    }
+
+    /// Every session that can be decrypted, as the JSON text it was saved with
+    pub fn load_all(&self) -> Vec<String> {
+        let Ok(cipher) = self.cipher() else { return Vec::new() };
+        let Ok(entries) = fs::read_dir(&self.dir) else { return Vec::new() };
+        let mut out = Vec::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let Some(id) = name.strip_suffix(".json") else { continue };
+            if !is_valid_id(id) {
+                continue;
+            }
+            // Unreadable files (corrupt, or a key that is gone) are skipped, not deleted
+            if let Some(text) = read_file(&entry.path(), &cipher) {
+                out.push(text);
+            }
+        }
+        out
+    }
+
+    /// Create or replace a session file (atomic, mode 0600 in a 0700 folder)
+    pub fn write(&self, id: &str, json_text: &str) -> Result<(), String> {
+        if !is_valid_id(id) {
+            return Err("Invalid session id".into());
+        }
+        let cipher = self.cipher()?;
+        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+        let sealed = cipher.encrypt(&nonce, json_text.as_bytes()).map_err(|_| "Encryption failed".to_string())?;
+        let mut blob = nonce.to_vec();
+        blob.extend_from_slice(&sealed);
+        let body = json!({ "version": FILE_VERSION, "encrypted": b64().encode(blob) }).to_string();
+
+        fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        restrict(&self.dir, 0o700);
+        let target = self.file(id);
+        let tmp = self.dir.join(format!("{id}.json.tmp"));
+        write_private(&tmp, body.as_bytes())?;
+        fs::rename(&tmp, &target).map_err(|e| e.to_string())
+    }
+
+    pub fn remove(&self, id: &str) {
+        if is_valid_id(id) {
+            let _ = fs::remove_file(self.file(id));
+        }
+    }
+
+    /// Every session file, including ones that couldn't be read
+    pub fn remove_all(&self) {
+        let Ok(entries) = fs::read_dir(&self.dir) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.ends_with(".json") || name.ends_with(".json.tmp") {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
+fn read_file(path: &Path, cipher: &Aes256Gcm) -> Option<String> {
+    let raw: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    if raw.get("version")?.as_u64()? != FILE_VERSION {
+        return None;
+    }
+    let blob = b64().decode(raw.get("encrypted")?.as_str()?).ok()?;
+    if blob.len() <= NONCE_LEN {
+        return None;
+    }
+    let (nonce, sealed) = blob.split_at(NONCE_LEN);
+    let plain = cipher.decrypt(Nonce::from_slice(nonce), sealed).ok()?;
+    String::from_utf8(plain).ok()
+}
+
+#[cfg(unix)]
+fn restrict(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
+}
+#[cfg(not(unix))]
+fn restrict(_: &Path, _: u32) {}
+
+fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path).map_err(|e| e.to_string())?;
+    file.write_all(data).map_err(|e| e.to_string())?;
+    restrict(path, 0o600);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "0b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2b";
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ghost-vault-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir.join("sessions")
+    }
+
+    #[test]
+    fn ids_must_be_uuids() {
+        assert!(is_valid_id(ID));
+        assert!(!is_valid_id("../etc/passwd"));
+        assert!(!is_valid_id("0b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2"));
+        assert!(!is_valid_id("0b6a8f4e/3c2d-4e1f-9a8b-7c6d5e4f3a2b"));
+    }
+
+    #[test]
+    fn writes_encrypted_private_files_and_reads_them_back() {
+        let dir = temp_dir("rw");
+        let vault = Vault::new(dir.clone(), Some([7; 32]));
+        vault.write(ID, r#"{"id":"x","transcript":"hello there"}"#).unwrap();
+        let text = fs::read_to_string(dir.join(format!("{ID}.json"))).unwrap();
+        assert!(!text.contains("hello"));
+        assert!(text.contains("\"version\":2"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(dir.join(format!("{ID}.json"))).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+        assert_eq!(vault.load_all(), vec![r#"{"id":"x","transcript":"hello there"}"#.to_string()]);
+        // Another key can't read it (skipped, not deleted)
+        assert!(Vault::new(dir.clone(), Some([8; 32])).load_all().is_empty());
+        assert!(dir.join(format!("{ID}.json")).exists());
+        vault.remove_all();
+        assert!(vault.load_all().is_empty());
+        fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn without_a_key_nothing_is_saved() {
+        let dir = temp_dir("nokey");
+        let vault = Vault::new(dir.clone(), None);
+        assert!(!vault.encrypted());
+        assert!(vault.write(ID, "{}").is_err());
+        assert!(!dir.exists());
+        assert!(Vault::new(dir, Some([1; 32])).write("bad", "{}").is_err());
+    }
+}

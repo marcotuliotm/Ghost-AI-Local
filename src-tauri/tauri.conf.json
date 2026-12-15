@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Ghost AI",
+  "version": "0.1.0",
+  "identifier": "com.ghost-ai.app",
+  "build": {
+    "beforeDevCommand": "npm run renderer",
+    "devUrl": "http://127.0.0.1:5174",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Ghost AI",
+        "width": 560,
+        "height": 760,
+        "minWidth": 460,
+        "minHeight": 480,
+        "alwaysOnTop": true,
+        "visibleOnAllWorkspaces": true,
+        "contentProtected": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src ipc: http://ipc.localhost",
+      "devCsp": "default-src 'none'; script-src 'self' 'unsafe-inline' http://127.0.0.1:5174; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src ipc: http://ipc.localhost ws://127.0.0.1:5174 http://127.0.0.1:5174"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.png",
+      "icons/icon.icns"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "13.0"
+    }
+  }
+}

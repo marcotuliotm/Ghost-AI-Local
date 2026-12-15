@@ -1,6 +1,6 @@
 // Global shortcuts: defaults, validation, recording from key events and display.
-// Pure module shared by the renderer (Settings recorder) and the main process
-// (which registers them with globalShortcut). Accelerators use Electron syntax.
+// Pure module used by the Settings recorder; src-tauri/src/desktop.rs registers
+// them. Accelerators use the Electron/Tauri syntax (e.g. CommandOrControl+Shift+G).
 
 export type ShortcutAction = 'toggleOverlay' | 'screenshot' | 'cropScreenshot' | 'focusInput' | 'compactMode'
 export type Shortcuts = Record<ShortcutAction, string>

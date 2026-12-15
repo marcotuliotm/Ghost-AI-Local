@@ -1,0 +1,16 @@
+pub mod capture;
+pub mod docs;
+pub mod engine;
+pub mod gemma;
+pub mod geometry;
+pub mod http;
+pub mod legacy;
+pub mod listen;
+#[cfg(target_os = "macos")]
+pub mod macos;
+pub mod models;
+pub mod screen;
+pub mod segmenter;
+pub mod speaker;
+pub mod vault;
+pub mod whisper;

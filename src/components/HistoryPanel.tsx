@@ -47,6 +47,15 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
   const [open, setOpen] = useState<Session | null>(null)
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false)
   const [encrypted, setEncrypted] = useState<boolean | null>(null)
+  // Tauri: sessions the Electron version saved, waiting to be imported
+  const legacy = window.ghostAPI.sessionsLegacy
+  const [legacyCount, setLegacyCount] = useState(0)
+  const [importing, setImporting] = useState(false)
+  const [importResult, setImportResult] = useState<{ text: string; error: boolean } | null>(null)
+
+  useEffect(() => {
+    legacy?.count().then(setLegacyCount).catch(() => setLegacyCount(0))
+  }, [legacy])
 
   useEffect(() => {
     window.ghostAPI.sessionsStatus().then(s => setEncrypted(s.encrypted)).catch(() => setEncrypted(null))
@@ -90,6 +99,28 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
     }
     setConfirmDeleteAll(false)
     await window.ghostAPI.sessionsDeleteAll()
+    await refresh(query)
+  }
+
+  const importLegacy = async () => {
+    if (!legacy) return
+    setImporting(true)
+    setImportResult(null)
+    try {
+      const { imported, failed, keyFound, error } = await legacy.import()
+      const parts = [
+        `Imported ${imported} session${imported === 1 ? '' : 's'}.`,
+        failed > 0 && (keyFound === false
+          ? `${failed} couldn't be read: the Electron version's key wasn't found in the Keychain (or access was denied).`
+          : `${failed} couldn't be decrypted with the Electron version's key.`),
+        error,
+      ].filter(Boolean)
+      setImportResult({ text: parts.join(' '), error: Boolean(error) || (failed > 0 && imported === 0) })
+    } catch (e: any) {
+      setImportResult({ text: e?.message || String(e), error: true })
+    }
+    setImporting(false)
+    setLegacyCount(await legacy.count().catch(() => 0))
     await refresh(query)
   }
 
@@ -186,6 +217,27 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
         {!settings.saveSessions && (
           <p className="text-callout text-ghost-warning leading-relaxed">
             Saving is off: nothing from your conversations is kept after you clear them or quit. Turn on "Save sessions" to keep the transcript, chat and meeting notes of each session on this machine, encrypted.
+          </p>
+        )}
+
+        {legacy && legacyCount > 0 && (
+          <div className="bg-ghost-fill rounded-lg px-2 py-1.5 flex items-center gap-2" data-testid="legacy-import">
+            <span className="flex-1 text-callout text-ghost-text">
+              {legacyCount} session{legacyCount === 1 ? '' : 's'} saved by the Electron version of Ghost AI.
+            </span>
+            <button
+              onClick={importLegacy}
+              disabled={importing}
+              title="macOS may ask once to allow access to the Electron version's key in the Keychain"
+              className="px-2 py-0.5 rounded-full text-callout bg-ghost-accent/20 text-ghost-accent hover:bg-ghost-accent/30 disabled:opacity-50 transition-colors"
+            >
+              {importing ? 'Importing…' : 'Import'}
+            </button>
+          </div>
+        )}
+        {importResult && (
+          <p className={`text-callout leading-relaxed ${importResult.error ? 'text-ghost-error' : 'text-ghost-text-muted'}`} role="status">
+            {importResult.text}
           </p>
         )}
 

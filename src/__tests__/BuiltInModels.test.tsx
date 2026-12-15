@@ -18,6 +18,28 @@ describe('BuiltInModels', () => {
     expect(screen.getByText(/no Ollama needed/)).toBeInTheDocument()
   })
 
+  it('should offer image support for a downloaded model without it (Tauri)', async () => {
+    vi.mocked(window.ghostAPI.llamaCppList).mockResolvedValue({
+      installed: [{ ...installed(E4B_FILE), vision: false }],
+      downloads: [],
+      imageSupport: true,
+    })
+    render(<BuiltInModels selectedModel="" onUse={vi.fn()} />)
+    const add = await screen.findByRole('button', { name: /Add image support/ })
+    expect(add).toHaveTextContent('533.9 MB')
+    expect(screen.getByText(/Image support \(to read screenshots\)/)).toBeInTheDocument()
+    fireEvent.click(add)
+    expect(window.ghostAPI.llamaCppDownload).toHaveBeenCalledWith('gemma-4-e4b')
+  })
+
+  it('should not offer image support where the engine is text-only (Electron)', async () => {
+    vi.mocked(window.ghostAPI.llamaCppList).mockResolvedValue({ installed: [installed(E4B_FILE)], downloads: [] })
+    render(<BuiltInModels selectedModel="" onUse={vi.fn()} />)
+    await screen.findByText(/Downloaded/)
+    expect(screen.queryByRole('button', { name: /Add image support/ })).not.toBeInTheDocument()
+    expect(screen.getByText(/Text only/)).toBeInTheDocument()
+  })
+
   it('should hide the notes in compact mode', () => {
     render(<BuiltInModels selectedModel="" onUse={vi.fn()} compact />)
     expect(screen.queryByText(/no Ollama needed/)).not.toBeInTheDocument()

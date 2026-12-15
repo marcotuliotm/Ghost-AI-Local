@@ -42,7 +42,7 @@ export interface GhostAPI {
   ollamaStatus: (baseUrl: string) => Promise<{ connected: boolean; ollamaConnected?: boolean; models: OllamaModel[]; embeddingModels?: string[]; error?: string }>
 
   // Built-in engine (llama.cpp): downloaded GGUFs and downloads in progress
-  llamaCppList: () => Promise<{ installed: LlamaCppInstalledModel[]; downloads: LlamaCppDownloadProgress[]; engineAvailable?: boolean }>
+  llamaCppList: () => Promise<{ installed: LlamaCppInstalledModel[]; downloads: LlamaCppDownloadProgress[]; imageSupport?: boolean }>
   // Download a catalog model from huggingface.co (resolves when it ends)
   llamaCppDownload: (id: string) => Promise<{ success: boolean; fileName?: string; error?: string; canceled?: boolean }>
   // Stop a download; the partial file is kept and the next download resumes
@@ -60,6 +60,12 @@ export interface GhostAPI {
   sessionsGet: (id: string) => Promise<{ session: Session | null }>
   sessionsDelete: (id: string) => Promise<{ success: boolean }>
   sessionsDeleteAll: () => Promise<{ success: boolean }>
+  // Sessions saved by the old Electron version (encrypted with its key)
+  sessionsLegacy?: {
+    count: () => Promise<number>
+    // keyFound: the Electron version's key was read from the Keychain
+    import: () => Promise<{ imported: number; failed: number; keyFound?: boolean; error?: string }>
+  }
 
   // Documents: the user's files for local retrieval (stored in userData/documents)
   docsList: () => Promise<{ docs: DocumentInfo[] }>
@@ -120,7 +126,7 @@ export interface GhostAPI {
   saveConversation: (payload: { content: string; suggestedName: string; format?: SaveFormat; title?: string }) =>
     Promise<{ success: boolean; canceled?: boolean; path?: string; error?: string }>
 
-  // Settings persistence (electron-store). `settings` is the raw stored object
+  // Settings persistence (<app data>/settings.json). `settings` is the raw stored object
   // (null on first run); the renderer merges it with DEFAULT_SETTINGS.
   settingsLoad: () => Promise<{ settings: unknown }>
   settingsSave: (settings: Settings) => Promise<{ success: boolean; error?: string }>
@@ -135,7 +141,40 @@ export interface GhostAPI {
   onOpenSettings: (callback: () => void) => () => void
   onOverlayVisibility: (callback: (visible: boolean) => void) => () => void
   onToggleCompact: (callback: () => void) => () => void // compact-mode shortcut / tray
+
+  // Capture, segmenting and Whisper run in the app process and phrases arrive
+  // already transcribed (see useNativeAudioGraph). Optional so a ghostAPI
+  // without it (tests) uses the Web Audio path.
+  nativeAudio?: NativeAudioAPI
 }
+
+export interface NativeAudioAPI {
+  // `language`: a TRANSCRIPTION_LANGUAGES id; `model`: a WHISPER_MODELS id (downloaded by whisperLoad)
+  start: (opts: { source: 'mic' | 'system' | 'both'; language: string; model: string; maxSegmentSeconds: number }) => Promise<void>
+  // Resolves once the last phrase and the queue are transcribed
+  stop: () => Promise<void>
+  onEvent: (callback: (event: NativeAudioEvent) => void) => () => void
+}
+
+export type NativeAudioEvent =
+  | { type: 'loading' }
+  | { type: 'listening'; model: string; load_ms: number }
+  | { type: 'level'; channel: 'mic' | 'system'; rms: number; speaking: boolean }
+  | {
+      type: 'segment'
+      channel: 'mic' | 'system'
+      text: string
+      language: string
+      audio_ms: number
+      transcribe_ms: number
+      queued: number
+      ended_at: number
+      // voice fingerprint of a system-audio phrase once the speaker model is loaded
+      embedding?: number[]
+    }
+  | { type: 'skipped'; channel: 'mic' | 'system'; reason: string }
+  | { type: 'error'; message: string }
+  | { type: 'stopped' }
 
 export type SaveFormat = 'txt' | 'md'
 

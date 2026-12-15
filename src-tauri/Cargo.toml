@@ -1,0 +1,99 @@
+[package]
+name = "ghost-ai"
+version = "0.1.0"
+description = "Ghost AI on Tauri: the React UI, with Gemma 4 (llama.cpp) and Whisper (whisper.cpp) running in the app process"
+edition = "2021"
+publish = false
+# `cargo run` opens the app; the tools are `cargo run --bin bench|listen`
+default-run = "ghost-ai"
+
+[lib]
+name = "ghost_ai"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ghost-ai"
+path = "src/main.rs"
+
+# Headless benchmark of the same engine (no window)
+[[bin]]
+name = "bench"
+path = "src/bin/bench.rs"
+
+# Headless speech-to-text check: a WAV file, or the live mic/system audio
+[[bin]]
+name = "listen"
+path = "src/bin/listen.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+# compiles the vendored whisper.cpp (whisper.cpp/)
+cc = "1"
+
+[dependencies]
+# macos-private-api: transparent window + vibrancy (macOSPrivateApi in tauri.conf.json;
+# the Tauri CLI rewrites this list to match the config, so keep them in sync)
+tauri = { version = "2.13", features = ["macos-private-api", "tray-icon", "image-png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# llama.cpp compiled from source into the binary (no llama-server, no Ollama)
+llama-cpp-2 = { version = "=0.1.161", features = ["mtmd"] }
+# Model downloads from huggingface.co (system certificates, honours HTTPS_PROXY)
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
+dirs = "6"
+memory-stats = "1"
+# Save dialog (Save .txt/.md) and the native clipboard
+tauri-plugin-dialog = "2.9"
+tauri-plugin-clipboard-manager = "2.5"
+url = "2"
+# Global shortcuts (Electron's globalShortcut)
+tauri-plugin-global-shortcut = "2.4"
+# Screenshots: downscale, crop and encode
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+base64 = "0.22"
+# Direct dependency only to receive its ggml location (DEP_LLAMA_GGML_CMAKE_DIR):
+# build.rs compiles whisper.cpp against that ggml (see build.rs)
+llama-cpp-sys-2 = "=0.1.161"
+# Microphone (CoreAudio on macOS)
+cpal = "=0.18.2"
+# WAV input for the `listen` tool
+hound = "3.5"
+# Session history: AES-256-GCM files (key in the Keychain, see vault.rs)
+aes-gcm = "0.10"
+# Documents: text of PDFs (pure Rust, no network)
+pdf-extract = "0.12"
+# Speaker embeddings (Speakers mode): ONNX in pure Rust, no ONNX Runtime library
+tract-onnx = "0.23"
+# Importing the Electron app's sessions (Chromium OSCrypt v10: PBKDF2-SHA1 + AES-128-CBC)
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+sha1 = "0.10"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Apple Silicon GPU
+llama-cpp-2 = { version = "=0.1.161", features = ["metal", "mtmd"] }
+# System audio (what Chromium's getDisplayMedia loopback used underneath)
+screencapturekit = { version = "=12.0.2", features = ["macos_14_0"] }
+# The window's frosted-glass material (Electron's vibrancy: 'under-window')
+window-vibrancy = "0.8"
+# NSWindow calls Tauri has no API for (opacity, level, traffic lights) and
+# AVCaptureDevice's microphone permission
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+block2 = "0.6"
+# The session-history key in the macOS Keychain
+keyring = { version = "3.6", features = ["apple-native"] }
+# Reading the Electron app's safeStorage password (any account) to import its sessions
+security-framework = "3"
+
+# llama.cpp must be optimized even in `cargo run`/`tauri dev` (a Debug build of
+# it is ~20x slower). The cmake crate builds Release for opt-level 3 without debug.
+[profile.dev.package.llama-cpp-sys-2]
+opt-level = 3
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

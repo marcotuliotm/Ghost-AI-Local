@@ -1,7 +1,7 @@
 import type { ChatMessage } from '../types'
 
 // Session history: what a session holds, how it's titled, searched and
-// exported. Pure module, shared with the main process (electron/sessions.ts).
+// exported. Pure module (used by src/platform/tauriSessions.ts).
 
 // A chat message as kept in history: no screenshot (base64, large), no reasoning
 export interface SessionMessage {

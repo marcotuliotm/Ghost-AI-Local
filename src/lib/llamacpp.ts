@@ -1,17 +1,10 @@
-// Built-in engine (llama.cpp's llama-server, run by the main process as a
-// local child process): model catalog, names, message conversion and stream
-// parsing. Pure module, shared by the renderer and electron/llamacpp.ts.
+// Built-in engine (llama.cpp compiled into the app, src-tauri/src/engine.rs):
+// model catalog, names, message conversion and stream parsing. Pure module.
 
 // Built-in models appear in the same model list as Ollama's, under this prefix
-// (e.g. "llama.cpp/gemma-4-E4B-it.Q4_K_M"), so the main process can tell where
+// (e.g. "llama.cpp/gemma-4-E4B-it.Q4_K_M"), so the adapter can tell where
 // a request goes from the model name alone.
 export const LLAMACPP_PREFIX = 'llama.cpp/'
-
-export const LLAMACPP_IMAGE_ERROR =
-  'The built-in engine (llama.cpp) is text-only. To analyze screenshots, pick a vision model in Ollama (e.g. gemma3:4b).'
-
-export const LLAMA_SERVER_MISSING =
-  "The built-in engine (llama-server) isn't installed. In development run `npm run llama-server`, or install it with `brew install llama.cpp`."
 
 export interface LlamaCppCatalogModel {
   id: string
@@ -21,6 +14,8 @@ export interface LlamaCppCatalogModel {
   fileName: string
   sizeBytes: number
   description: string
+  // Image support (vision projector) the Tauri version downloads with the model
+  visionSizeBytes?: number
 }
 
 // Gemma 4 instruction-tuned GGUFs, Q4_K_M (best size/quality trade-off).
@@ -32,6 +27,7 @@ export const LLAMACPP_CATALOG: LlamaCppCatalogModel[] = [
     repo: 'giladgd/gemma-4-E2B-it-GGUF',
     fileName: 'gemma-4-E2B-it.Q4_K_M.gguf',
     sizeBytes: 3_455_404_448,
+    visionSizeBytes: 557_368_256,
     description: 'Fastest. Works on 8 GB of memory.',
   },
   {
@@ -40,6 +36,7 @@ export const LLAMACPP_CATALOG: LlamaCppCatalogModel[] = [
     repo: 'giladgd/gemma-4-E4B-it-GGUF',
     fileName: 'gemma-4-E4B-it.Q4_K_M.gguf',
     sizeBytes: 5_390_341_568,
+    visionSizeBytes: 559_875_008,
     description: 'Recommended. Needs 16 GB of memory.',
   },
   {
@@ -48,6 +45,7 @@ export const LLAMACPP_CATALOG: LlamaCppCatalogModel[] = [
     repo: 'giladgd/gemma-4-12B-it-GGUF',
     fileName: 'gemma-4-12B-it.Q4_K_M.gguf',
     sizeBytes: 7_381_382_336,
+    visionSizeBytes: 158_987_904,
     description: 'Best answers, slower. Needs 24 GB of memory.',
   },
 ]
@@ -96,6 +94,8 @@ export interface LlamaCppInstalledModel {
   fileName: string
   size: number
   modifiedAt: string
+  // Whether the model's image support (vision projector) is downloaded
+  vision?: boolean
 }
 
 // Installed GGUFs in the shape of an Ollama /api/tags entry, for the model list
@@ -133,7 +133,7 @@ export interface ServerMessage {
 }
 
 /**
- * Ollama-style messages -> llama-server chat messages. System messages
+ * Ollama-style messages -> the engine's chat messages. System messages
  * (system prompt, transcript, documents) are joined into one at the start,
  * since chat templates expect a single system turn. Consecutive turns from
  * the same side are joined too (Gemma's template requires alternating turns).
@@ -155,7 +155,7 @@ export function hasImages(messages: ChatMessageIn[]): boolean {
   return messages.some(m => Array.isArray(m.images) && m.images.length > 0)
 }
 
-// llama-server finish reasons -> Ollama's done_reason ('length' = window full)
+// llama.cpp finish reasons -> Ollama's done_reason ('length' = window full)
 export function toDoneReason(finishReason: string | null | undefined): 'stop' | 'length' {
   return finishReason === 'length' ? 'length' : 'stop'
 }
@@ -168,7 +168,7 @@ export interface StreamDelta {
 }
 
 /**
- * One line of llama-server's streamed reply (OpenAI-style server-sent events:
+ * One line of an OpenAI-style streamed reply (OpenAI-style server-sent events:
  * `data: {json}` lines, `data: [DONE]` at the end). Returns null for lines
  * that carry nothing (blank lines, comments, keep-alives).
  */

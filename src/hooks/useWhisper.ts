@@ -17,12 +17,10 @@ interface UseWhisperReturn {
 }
 
 /**
- * useWhisper - Local Whisper transcription via IPC to main process.
- *
- * The main process runs @huggingface/transformers with the selected Whisper
- * model (`model`, a Hugging Face id). Audio is sent as ArrayBuffer over IPC
- * together with `language` ('auto' = detect), text comes back.
- * All inference is 100% local - no audio ever leaves the machine.
+ * useWhisper - the selected Whisper model (`model`, an id from WHISPER_MODELS):
+ * download/load status and progress. The app transcribes in Rust
+ * (whisper.cpp, see useNativeAudioGraph); `transcribe` serves a ghostAPI
+ * without nativeAudio. All inference is 100% local.
  */
 export function useWhisper(
   model: string = DEFAULT_WHISPER_MODEL,

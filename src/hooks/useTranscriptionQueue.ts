@@ -8,6 +8,10 @@ export interface QueuedSegment {
   audio: Float32Array
   sampleRate: number
   endedAt: number // Date.now() when the segment closed (echo matching)
+  // Already transcribed (native pipeline on Tauri): skip resampling and Whisper
+  text?: string
+  // Speaker embedding computed with it (native pipeline, system audio)
+  embedding?: number[]
 }
 
 // If Whisper falls this far behind real time, the oldest segments are dropped
