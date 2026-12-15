@@ -50,6 +50,7 @@ describe('HistoryPanel', () => {
     window.ghostAPI.sessionsSearch = vi.fn().mockResolvedValueOnce({ sessions: [summary()] }).mockResolvedValue({ sessions: [] })
     window.ghostAPI.sessionsGet = vi.fn().mockResolvedValue({ session })
     window.ghostAPI.saveConversation = vi.fn().mockResolvedValue({ success: true })
+    window.ghostAPI.sessionsMarkdown = vi.fn().mockResolvedValue('# Budget call\n\n## Transcript\n\nMaria: hi\n')
     setup()
     fireEvent.click(await screen.findByText('Budget call'))
     expect(await screen.findByText('What should I say?')).toBeInTheDocument()
@@ -61,6 +62,7 @@ describe('HistoryPanel', () => {
     const payload = vi.mocked(window.ghostAPI.saveConversation).mock.calls[0][0]
     expect(payload.format).toBe('md')
     expect(payload.title).toBe('Export session')
+    expect(window.ghostAPI.sessionsMarkdown).toHaveBeenCalledWith(ID)
     expect(payload.content).toContain('## Transcript')
 
     fireEvent.click(screen.getByText('Delete'))

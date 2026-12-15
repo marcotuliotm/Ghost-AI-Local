@@ -30,7 +30,6 @@ import {
 } from '../lib/llamacpp'
 import { embeddingPrefix, findModel } from '../lib/rag'
 import { TauriDocumentStore, type Embedder } from './tauriDocuments'
-import { TauriSessionStore } from './tauriSessions'
 
 export const NOT_AVAILABLE = 'Not available in the Tauri version yet.'
 
@@ -104,7 +103,6 @@ function ollamaEmbedder(baseUrl: string, model: string): { embed: Embedder; mode
   return { embed, model: installed }
 }
 
-const sessions = new TauriSessionStore()
 const documents = new TauriDocumentStore()
 
 async function ollamaStatus(baseUrl: string) {
@@ -302,29 +300,20 @@ export const tauriGhostAPI: GhostAPI = {
   llamaCppDelete: fileName => invoke('builtin_delete', { fileName }),
   onLlamaCppProgress: cb => llamaProgress.subscribe(cb),
 
-  // Session history: encrypted files in Rust (vault.rs), rules in tauriSessions.ts
-  sessionsStatus: () => sessions.status(),
-  sessionsSave: async session => {
-    try {
-      return await sessions.save(session)
-    } catch (err: any) {
-      return { success: false, error: err?.message ?? String(err) }
-    }
-  },
-  sessionsSearch: async query => ({ sessions: await sessions.search(String(query ?? '')) }),
-  sessionsGet: async id => ({ session: await sessions.get(id) }),
-  sessionsDelete: async id => {
-    await sessions.delete(id)
-    return { success: true }
-  },
+  // Session history: all in Rust (sessions.rs: sanitizing, search, export;
+  // vault.rs: the encrypted files)
+  sessionsStatus: () => invoke<{ encrypted: boolean }>('sessions_status').catch(() => ({ encrypted: false })),
+  sessionsSave: session => invoke<{ success: boolean; deleted?: boolean; error?: string }>('sessions_save', { session })
+    .catch((err: any) => ({ success: false, error: err?.message ?? String(err) })),
+  sessionsSearch: query => invoke('sessions_search', { query: String(query ?? '') }),
+  sessionsGet: id => invoke('sessions_get', { id: String(id) }),
+  sessionsMarkdown: id => invoke('sessions_markdown', { id: String(id) }),
+  sessionsDelete: id => invoke('sessions_delete', { id: String(id) }),
   sessionsLegacy: {
-    count: () => sessions.legacyCount(),
-    import: () => sessions.importLegacy(),
+    count: () => invoke<{ count: number }>('sessions_legacy_scan').then(r => r.count, () => 0),
+    import: () => invoke('sessions_legacy_import'),
   },
-  sessionsDeleteAll: async () => {
-    await sessions.deleteAll()
-    return { success: true }
-  },
+  sessionsDeleteAll: () => invoke('sessions_delete_all'),
 
   // Documents: files read in Rust (docs.rs), chunking/ranking in tauriDocuments.ts
   docsList: async () => ({ docs: await documents.list() }),

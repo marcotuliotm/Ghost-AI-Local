@@ -58,6 +58,8 @@ export interface GhostAPI {
   // Newest first; a query keeps sessions containing all its words (with a snippet)
   sessionsSearch: (query: string) => Promise<{ sessions: SessionSummary[] }>
   sessionsGet: (id: string) => Promise<{ session: Session | null }>
+  // The session as Markdown (Export .md), null if it's gone
+  sessionsMarkdown: (id: string) => Promise<string | null>
   sessionsDelete: (id: string) => Promise<{ success: boolean }>
   sessionsDeleteAll: () => Promise<{ success: boolean }>
   // Sessions saved by the old Electron version (encrypted with its key)

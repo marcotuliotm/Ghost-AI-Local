@@ -39,6 +39,7 @@ const createMockGhostAPI = () => ({
   sessionsSave: vi.fn().mockResolvedValue({ success: true }),
   sessionsSearch: vi.fn().mockResolvedValue({ sessions: [] }),
   sessionsGet: vi.fn().mockResolvedValue({ session: null }),
+  sessionsMarkdown: vi.fn().mockResolvedValue('# Session\n'),
   sessionsDelete: vi.fn().mockResolvedValue({ success: true }),
   sessionsDeleteAll: vi.fn().mockResolvedValue({ success: true }),
   docsList: vi.fn().mockResolvedValue({ docs: [] }),
