@@ -1,93 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// The Rust side (vault.rs / docs.rs) faked in memory
-const files = new Map<string, string>()
+// The Rust side (docs.rs) faked in memory
 let index: string | null = null
 let picked: { canceled: boolean; files: unknown[] } = { canceled: true, files: [] }
-let legacy: { sessions: { id: string; data: string }[]; failed: number; keyFound?: boolean } = { sessions: [], failed: 0 }
-let legacyDone: string[] = []
 const invoke = vi.fn(async (cmd: string, args: any = {}) => {
   switch (cmd) {
-    case 'sessions_status': return { encrypted: true }
-    case 'sessions_load': return { sessions: [...files.values()] }
-    case 'sessions_write': files.set(args.id, args.data); return { success: true }
-    case 'sessions_remove': files.delete(args.id); return undefined
-    case 'sessions_remove_all': files.clear(); return undefined
     case 'docs_index_load': return { index }
     case 'docs_index_save': index = args.data; return { success: true }
     case 'docs_pick': return picked
-    case 'sessions_legacy_scan': return { count: legacy.sessions.length + legacy.failed }
-    case 'sessions_legacy_read': return legacy
-    case 'sessions_legacy_done': legacyDone.push(...args.ids); return undefined
     default: throw new Error(`unexpected ${cmd}`)
   }
 })
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...(a as [string, any])) }))
 
-const { TauriSessionStore } = await import('../platform/tauriSessions')
 const { TauriDocumentStore } = await import('../platform/tauriDocuments')
 
-const ID = '0b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2b'
-const session = (over: Record<string, unknown> = {}) => ({
-  id: ID, startedAt: 1, updatedAt: 1, title: 'Call', model: 'm', preset: 'General', transcript: 'You: hello there', messages: [], ...over,
-})
-
 beforeEach(() => {
-  files.clear()
   index = null
   picked = { canceled: true, files: [] }
-  legacy = { sessions: [], failed: 0 }
-  legacyDone = []
   invoke.mockClear()
-})
-
-describe('TauriSessionStore', () => {
-  it('saves sanitized sessions and reads them back in a new run', async () => {
-    const store = new TauriSessionStore()
-    expect(await store.save({ ...session(), messages: [{ role: 'user', content: 'q', timestamp: 1, screenshot: 'data:x' }] })).toEqual({ success: true })
-    expect(files.get(ID)).not.toContain('data:x') // screenshots never reach the disk
-    expect(await store.save({ id: '../x' })).toEqual({ success: false })
-    const reopened = new TauriSessionStore()
-    expect((await reopened.get(ID))?.transcript).toBe('You: hello there')
-    expect((await reopened.search('hello')).map(s => s.id)).toEqual([ID])
-    expect(await reopened.search('missing')).toEqual([])
-  })
-
-  it('refuses to save a session deleted this run, and deletes all', async () => {
-    const store = new TauriSessionStore()
-    await store.save(session())
-    await store.delete(ID)
-    expect(files.size).toBe(0)
-    expect(await store.save(session())).toEqual({ success: false, deleted: true })
-    const other = '1b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2b'
-    await store.save(session({ id: other }))
-    await store.deleteAll()
-    expect(files.size).toBe(0)
-    expect(await store.search('')).toEqual([])
-  })
-})
-
-describe('TauriSessionStore: importing the Electron app\'s sessions', () => {
-  it('saves them sanitized, keeps sessions already here and remembers the ids', async () => {
-    const kept = '1b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2b'
-    const store = new TauriSessionStore()
-    await store.save(session({ id: kept, title: 'Already here' }))
-    legacy = {
-      sessions: [
-        { id: ID, data: JSON.stringify({ ...session(), messages: [{ role: 'user', content: 'q', timestamp: 1, screenshot: 'data:x' }] }) },
-        { id: kept, data: JSON.stringify(session({ id: kept, title: 'Old copy' })) },
-        { id: '2b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2b', data: 'not json' },
-      ],
-      failed: 1,
-      keyFound: true,
-    }
-    expect(await store.legacyCount()).toBe(4)
-    expect(await store.importLegacy()).toEqual({ imported: 1, failed: 2, keyFound: true })
-    expect(files.get(ID)).not.toContain('data:x')
-    expect((await store.get(kept))?.title).toBe('Already here')
-    expect((await store.search('')).map(s => s.id).sort()).toEqual([ID, kept].sort())
-    expect(legacyDone.sort()).toEqual([ID, kept].sort())
-  })
 })
 
 describe('TauriDocumentStore', () => {

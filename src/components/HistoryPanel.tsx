@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { ChatMessage, Settings } from '../types'
 import { MessageBubble } from './MessageBubble'
-import { sessionMarkdown, type Session, type SessionSummary } from '../lib/sessions'
+import type { Session, SessionSummary } from '../lib/sessions'
 import { notesDocument } from '../lib/notes'
 import { fileStamp } from '../lib/filename'
 import { SESSION_SAVE_DELAY_MS } from '../hooks/useSessionHistory'
@@ -126,7 +126,9 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
 
   const exportSession = async (s: Session) => {
     const { date, time } = fileStamp(new Date(s.startedAt))
-    await window.ghostAPI.saveConversation({ content: sessionMarkdown(s), suggestedName: `session_${date}_${time}.md`, format: 'md', title: 'Export session' })
+    const content = await window.ghostAPI.sessionsMarkdown(s.id)
+    if (content === null) return
+    await window.ghostAPI.saveConversation({ content, suggestedName: `session_${date}_${time}.md`, format: 'md', title: 'Export session' })
   }
 
   const saveNotes = (s: Session, timestamp: number) => async (markdown: string) => {

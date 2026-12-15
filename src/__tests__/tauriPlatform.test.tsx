@@ -60,6 +60,21 @@ describe('Tauri ghostAPI: desktop features', () => {
     expect(invoke).toHaveBeenCalledWith('shortcuts_suspend', { suspend: true })
   })
 
+  it('leaves session history to Rust and survives its errors', async () => {
+    invoke.mockResolvedValueOnce({ success: true })
+    expect(await tauriGhostAPI.sessionsSave({ id: 'x' } as any)).toEqual({ success: true })
+    expect(invoke).toHaveBeenLastCalledWith('sessions_save', { session: { id: 'x' } })
+    invoke.mockResolvedValueOnce({ sessions: [] })
+    await tauriGhostAPI.sessionsSearch('reunião')
+    expect(invoke).toHaveBeenLastCalledWith('sessions_search', { query: 'reunião' })
+    invoke.mockRejectedValueOnce(new Error('boom'))
+    expect(await tauriGhostAPI.sessionsSave({ id: 'x' } as any)).toEqual({ success: false, error: 'boom' })
+    invoke.mockRejectedValueOnce(new Error('no keychain'))
+    expect(await tauriGhostAPI.sessionsStatus()).toEqual({ encrypted: false })
+    invoke.mockRejectedValueOnce(new Error('x'))
+    expect(await tauriGhostAPI.sessionsLegacy!.count()).toBe(0)
+  })
+
   it('captures screenshots and asks for permissions in the app process', async () => {
     invoke.mockImplementation(async (cmd: string) => (cmd === 'screenshot_capture' ? 'data:image/png;base64,AA' : { status: 'granted' }))
     expect(await tauriGhostAPI.captureScreenshot()).toBe('data:image/png;base64,AA')

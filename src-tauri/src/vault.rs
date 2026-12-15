@@ -5,8 +5,7 @@
 //! (item "Ghost AI Sessions"), so the files can't be read by copying them.
 //! Without a key store nothing is saved (as in the Electron version).
 //!
-//! The session logic (sanitizing, search, deleted ids) stays in TypeScript
-//! (`src/platform/tauriSessions.ts`, reusing `src/lib/sessions.ts`).
+//! The session logic (sanitizing, search, deleted ids) is in `sessions.rs`.
 
 use std::fs;
 use std::path::{Path, PathBuf};

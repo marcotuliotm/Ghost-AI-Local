@@ -60,6 +60,9 @@ cpal = "=0.18.2"
 hound = "3.5"
 # Session history: AES-256-GCM files (key in the Keychain, see vault.rs)
 aes-gcm = "0.10"
+# Session search (accent-insensitive) and the Markdown export's local date
+unicode-normalization = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Documents: text of PDFs (pure Rust, no network)
 pdf-extract = "0.12"
 # Speaker embeddings (Speakers mode): ONNX in pure Rust, no ONNX Runtime library

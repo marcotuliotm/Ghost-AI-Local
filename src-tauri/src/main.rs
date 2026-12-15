@@ -21,6 +21,7 @@ use ghost_ai::gemma::Message;
 use ghost_ai::http;
 use ghost_ai::listen::{ListenEvent, Pipeline};
 use ghost_ai::models::{self, CATALOG};
+use ghost_ai::sessions::SessionStore;
 use ghost_ai::vault::{self, Vault};
 use ghost_ai::whisper;
 use ghost_ai::docs;
@@ -44,8 +45,9 @@ struct AppState {
     whisper: Mutex<WhisperState>,
     /// The running capture (None for a moment while it restarts) and its pipeline
     listening: Mutex<Option<(Option<Capture>, Arc<Pipeline>)>>,
-    /// Session files, created on the first sessions call (it reads the Keychain)
-    vault: OnceLock<Vault>,
+    /// Session history over its encrypted files, created on the first sessions
+    /// call (it reads the Keychain)
+    sessions: OnceLock<SessionStore>,
     /// Speaker model (Speakers mode), shared with the capture pipeline
     speaker: ghost_ai::speaker::SpeakerSlot,
     /// idle | loading | ready | error, and the error
@@ -63,8 +65,9 @@ impl AppState {
     fn model_dirs(&self) -> Vec<PathBuf> {
         models::model_dirs(&self.data_dir.join("llm-models"))
     }
-    fn vault(&self) -> &Vault {
-        self.vault.get_or_init(|| Vault::new(self.data_dir.join("sessions"), vault::system_key()))
+    fn sessions(&self) -> &SessionStore {
+        self.sessions
+            .get_or_init(|| SessionStore::new(Vault::new(self.data_dir.join("sessions"), vault::system_key())))
     }
     fn whisper_dir(&self) -> PathBuf {
         whisper::models_dir(&self.data_dir)
@@ -700,77 +703,98 @@ fn sessions_legacy_scan(state: State<'_, AppState>) -> Value {
     json!({ "count": legacy::find(&electron_data_dirs(), &skip).len() })
 }
 
-/// Decrypted session JSON of the Electron files not imported yet (macOS asks
-/// once for the "ghost-ai Safe Storage" Keychain item) and how many failed
+/// Import the Electron app's sessions not imported yet: decrypt them (macOS
+/// asks once for the "ghost-ai Safe Storage" Keychain item), save each one
+/// through the same sanitizing as any save (sessions already here are kept)
+/// and remember the ids, so a session deleted here isn't offered again
 #[tauri::command]
-async fn sessions_legacy_read(app: AppHandle) -> Value {
-    let state = app.state::<AppState>();
-    let skip = legacy::load_imported(&imported_list(&state));
-    let files = legacy::find(&electron_data_dirs(), &skip);
+async fn sessions_legacy_import(app: AppHandle) -> Value {
     tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let list = imported_list(&state);
+        let files = legacy::find(&electron_data_dirs(), &legacy::load_imported(&list));
         let encrypted = files.iter().any(|(_, p)| std::fs::read_to_string(p).map(|t| t.contains("\"encrypted\"")).unwrap_or(false));
         let passwords = if encrypted { legacy::keychain_passwords() } else { Vec::new() };
         eprintln!("[import] {} Electron session file(s), {} key(s) found", files.len(), passwords.len());
-        let mut sessions = Vec::new();
-        let mut failed = 0;
+        let mut items = Vec::new();
+        let mut unreadable = 0;
         for (id, path) in &files {
             match legacy::read(path, &passwords) {
-                Some(text) => sessions.push(json!({ "id": id, "data": text })),
-                None => failed += 1,
+                Some(text) => items.push((id.clone(), text)),
+                None => unreadable += 1,
             }
         }
-        if failed > 0 {
-            eprintln!("[import] {failed} file(s) couldn't be read");
+        if unreadable > 0 {
+            eprintln!("[import] {unreadable} file(s) couldn't be read");
         }
-        json!({ "sessions": sessions, "failed": failed, "keyFound": !passwords.is_empty() })
+        let res = state.sessions().import(&items);
+        let mut error = res.error;
+        if !res.done.is_empty() {
+            let mut done = legacy::load_imported(&list);
+            done.extend(res.done);
+            if let Err(e) = legacy::save_imported(&list, &done) {
+                error.get_or_insert(e);
+            }
+        }
+        let mut out = json!({ "imported": res.imported, "failed": res.failed + unreadable, "keyFound": !passwords.is_empty() });
+        if let Some(e) = error {
+            out["error"] = json!(e);
+        }
+        out
     })
     .await
-    .unwrap_or_else(|e| json!({ "sessions": [], "failed": 0, "error": e.to_string() }))
+    .unwrap_or_else(|e| json!({ "imported": 0, "failed": 0, "error": e.to_string() }))
 }
 
-/// Remember imported ids, so they aren't offered again (even once deleted here)
-#[tauri::command]
-fn sessions_legacy_done(state: State<'_, AppState>, ids: Vec<String>) -> Result<(), String> {
-    let file = imported_list(&state);
-    let mut done = legacy::load_imported(&file);
-    done.extend(ids.into_iter().filter(|id| vault::is_valid_id(id)));
-    legacy::save_imported(&file, &done)
-}
-
-// --- session history (encrypted files; the logic is in src/platform/tauriSessions.ts) ---
+// --- session history (sessions.rs over the encrypted files of vault.rs) ---
 
 #[tauri::command]
 async fn sessions_status(app: AppHandle) -> Value {
     // The first call may wait on a Keychain prompt: off the main thread
-    let encrypted = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().vault().encrypted()).await.unwrap_or(false);
+    let encrypted = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().sessions().encrypted()).await.unwrap_or(false);
     json!({ "encrypted": encrypted })
 }
 
+/// Sanitized and saved; `deleted` when that session was deleted this run
 #[tauri::command]
-async fn sessions_load(app: AppHandle) -> Value {
-    let sessions = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().vault().load_all()).await.unwrap_or_default();
-    json!({ "sessions": sessions })
-}
-
-#[tauri::command]
-async fn sessions_write(app: AppHandle, id: String, data: String) -> Value {
-    let result = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().vault().write(&id, &data))
+async fn sessions_save(app: AppHandle, session: Value) -> Value {
+    tauri::async_runtime::spawn_blocking(move || json!(app.state::<AppState>().sessions().save(&session)))
         .await
-        .unwrap_or_else(|e| Err(e.to_string()));
-    match result {
-        Ok(()) => json!({ "success": true }),
-        Err(e) => json!({ "success": false, "error": e }),
-    }
+        .unwrap_or_else(|e| json!({ "success": false, "error": e.to_string() }))
+}
+
+/// Newest first; a query keeps sessions containing all its words (with a snippet)
+#[tauri::command]
+async fn sessions_search(app: AppHandle, query: String) -> Value {
+    let found = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().sessions().search(&query)).await.unwrap_or_default();
+    json!({ "sessions": found })
 }
 
 #[tauri::command]
-fn sessions_remove(state: State<'_, AppState>, id: String) {
-    state.vault().remove(&id);
+async fn sessions_get(app: AppHandle, id: String) -> Value {
+    let session = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().sessions().get(&id)).await.ok().flatten();
+    json!({ "session": session })
+}
+
+/// The session as Markdown (History > Export .md), or null
+#[tauri::command]
+async fn sessions_markdown(app: AppHandle, id: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().sessions().get(&id).map(|s| ghost_ai::sessions::markdown(&s)))
+        .await
+        .ok()
+        .flatten()
 }
 
 #[tauri::command]
-fn sessions_remove_all(state: State<'_, AppState>) {
-    state.vault().remove_all();
+async fn sessions_delete(app: AppHandle, id: String) -> Value {
+    let _ = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().sessions().delete(&id)).await;
+    json!({ "success": true })
+}
+
+#[tauri::command]
+async fn sessions_delete_all(app: AppHandle) -> Value {
+    let _ = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().sessions().delete_all()).await;
+    json!({ "success": true })
 }
 
 // --- documents (reading files + the index; the logic is in src/platform/tauriDocuments.ts) ---
@@ -896,7 +920,7 @@ fn main() {
                 downloads: Mutex::new(HashMap::new()),
                 whisper: Mutex::new(WhisperState::default()),
                 listening: Mutex::new(None),
-                vault: OnceLock::new(),
+                sessions: OnceLock::new(),
                 speaker: Default::default(),
                 speaker_status: Mutex::new(("idle", None)),
             });
@@ -937,12 +961,13 @@ fn main() {
             save_text_file,
             sessions_status,
             sessions_legacy_scan,
-            sessions_legacy_read,
-            sessions_legacy_done,
-            sessions_load,
-            sessions_write,
-            sessions_remove,
-            sessions_remove_all,
+            sessions_legacy_import,
+            sessions_save,
+            sessions_search,
+            sessions_get,
+            sessions_markdown,
+            sessions_delete,
+            sessions_delete_all,
             docs_pick,
             docs_index_load,
             docs_index_save,

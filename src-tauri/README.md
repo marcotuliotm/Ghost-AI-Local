@@ -63,7 +63,8 @@ which Tauri bundles.
 |------|------|
 | `src/platform/tauri.ts` | `GhostAPI` over Tauri commands and events. Ollama logic (local-URL check, cloud filter, stream parsing) stays in TypeScript; the built-in engine, audio and files go to Rust |
 | `src/hooks/useNativeAudioGraph.ts` | Capture driven by `nativeAudio` events: segments arrive already transcribed and go through AudioCapture's usual queue (echo filter, Questions, Auto) |
-| `src/platform/tauriSessions.ts`, `tauriDocuments.ts` | Session history and documents (rules in `src/lib/sessions.ts`, `src/lib/rag.ts`); file IO in Rust |
+| `src/platform/tauriDocuments.ts` | Documents (rules in `src/lib/rag.ts`); file IO in Rust |
+| `src-tauri/src/sessions.rs` | Session history: sanitizing (no screenshots or reasoning on disk), search with snippets, Markdown export, deleted-this-run ids, Electron import |
 | `src-tauri/src/vault.rs` | Encrypted session files (AES-256-GCM, key created in the Keychain on first use; nothing is saved without it) |
 | `src-tauri/src/speaker.rs` | Speaker embeddings: wavlm-base-plus-sv ONNX run by tract (pure Rust) on a fixed 4 s window (short phrases repeated, long ones centered) |
 | `src-tauri/src/legacy.rs` | Sessions saved by the old Electron app: finding them, Chromium OSCrypt v10 decryption (PBKDF2-SHA1 + AES-128-CBC), the Keychain password, the imported-ids list |
