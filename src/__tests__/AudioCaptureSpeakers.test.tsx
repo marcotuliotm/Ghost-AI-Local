@@ -194,3 +194,29 @@ describe('AudioCapture speakers, questions and echo', () => {
     expect(screen.queryByText('Hello from the call.')).toBeNull()
   })
 })
+
+describe('AudioCapture Coach', () => {
+  it('should send only what the user said (mic), with Speakers off too', async () => {
+    const onCoach = vi.fn()
+    renderCapture({ onCoach })
+    await startRecording('Both', { speakers: false })
+    say('system', 'How was your weekend?')
+    expect(screen.getByText('Coach')).toBeDisabled()
+    say('mic', 'It were great, thanks')
+    say('system', 'Nice to hear.')
+    say('mic', 'I have went to the beach')
+    fireEvent.click(screen.getByText('Coach'))
+    expect(onCoach).toHaveBeenCalledWith('It were great, thanks\nI have went to the beach')
+  })
+
+  it('should leave out a mic phrase retracted as echo', async () => {
+    const onCoach = vi.fn()
+    renderCapture({ onCoach })
+    await startRecording('Both')
+    say('mic', 'I agree with you', { speaker: 'You' })
+    say('mic', 'see you on monday', { speaker: 'You' })
+    say('system', 'see you on monday', { speaker: 'A', retract: 'see you on monday' })
+    fireEvent.click(screen.getByText('Coach'))
+    expect(onCoach).toHaveBeenCalledWith('I agree with you')
+  })
+})

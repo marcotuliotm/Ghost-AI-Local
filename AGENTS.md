@@ -62,6 +62,7 @@ Ghost-AI-Local/
 │   │   ├── context.ts        # Token estimates, history budget, transcript delta/tail, compaction planning
 │   │   ├── filename.ts       # AI-generated file names (shared by every Save), session titles + date stamps
 │   │   ├── notes.ts          # Meeting notes: prompt, budget fitting, Markdown export
+│   │   ├── coach.ts          # Speech coach: grammar-review prompt for the user's own phrases, filler-word counts
 │   │   ├── onboarding.ts     # Setup steps (required vs optional) from model/permission/Whisper state
 │   │   ├── presets.ts        # Built-in prompt presets, CRUD, merge/validation, {{transcript}} filling
 │   │   ├── llamacpp.ts       # Built-in engine: Gemma 4 catalog, `llama.cpp/` model names, default model, reasoning capability
@@ -284,6 +285,9 @@ A small card (`CompactView`, 400×180) showing only the latest assistant reply (
 ### Meeting notes
 Notes are generated through the normal streaming `sendMessage` so they appear in the chat. `buildMeetingNotesRequest(context, contextLength)` (`src/lib/notes.ts`) puts the format rules in a one-off system prompt (sections Summary / Key decisions / Action items / Open questions; action items as `- [ ] task — owner`, owners taken from the You/A/B/C labels detected in the transcript; written in the conversation's language via `notesLanguage()` — the chosen `transcriptionLanguage`, English for `.en` models, or the transcript's own language on Auto-detect — while the section headings stay in English), and trims the transcript context so instructions + context + request fit `promptBudget`. The reply is tagged `kind: 'notes'`; its **Save .md** button wraps it with `notesDocument()` (title + date/model/preset line) and saves via `saveConversation` with `format: 'md'`, reusing the shared AI file-name helper (`suggestFilename` in `src/lib/filename.ts`).
 
+### Speech coach
+The **Coach** button reviews the grammar of what the user said. `AudioCapture` keeps the mic-channel phrases apart (`mySpeech`, by `channel`, so it works with Speakers off too; an echo retraction removes the last one; Clear and a new recording reset it) and hands them to `Overlay`, which builds the request with `buildSpeechCoachRequest` (`src/lib/coach.ts`): a one-off system prompt (speech-recognition text, so punctuation and likely transcription errors are ignored; informal speech is fine; at most 8 corrections quoting the user's words; headings and explanations in pt-BR, corrections in the language spoken; sections Resumo / Correções / Dicas / Vícios de linguagem), the speech trimmed from the start to fit `promptBudget`, and the filler words counted locally (`countFillers`, EN/PT, longest phrase first, only repeated ones). Sent `standalone` (no chat history, no documents). The button is disabled until there is mic speech.
+
 ### Audio capture (Rust) + VAD segmenter
 `capture.rs` captures the microphone (`cpal`) and system audio (ScreenCaptureKit, macOS 13+; excludes the app's own audio) and turns each channel into 16 kHz mono. Each channel goes through a VAD segmenter (`segmenter.rs`): 20 ms frames, RMS vs an adaptive noise floor (starts at 0, falls fast in silence, rises slowly during speech), 200 ms pre-roll, segment closes after ~700 ms of silence or at `transcriptionInterval` (forced cuts happen at the quietest frame of the last second). Closed segments go into a serial queue (`listen.rs`) transcribed one at a time in spoken order, then sent as `listen-event`s. Stop and restarts flush the open segment first. Changing the interval in Settings updates running segmenters.
 
@@ -406,7 +410,7 @@ Defaults (all configurable in Settings > Shortcuts; see "Configurable global sho
 
 ## Testing
 
-The project has a Vitest test suite (`npm test`). Currently **493 tests** across 38 test files under `src/__tests__/`.
+The project has a Vitest test suite (`npm test`). Currently **503 tests** across 39 test files under `src/__tests__/`.
 
 ### Running tests
 

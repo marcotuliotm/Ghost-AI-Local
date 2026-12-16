@@ -9,6 +9,7 @@ import type { SendMessageOptions } from '../hooks/useGhostAI'
 import { usageRatio, type ContextUsage } from '../lib/context'
 import { isReasoningActive } from '../lib/llamacpp'
 import { fillSuggestReplyPrompt, getActivePreset } from '../lib/presets'
+import { buildSpeechCoachRequest } from '../lib/coach'
 import { buildMeetingNotesRequest, normalizeNotesMarkdown, notesDocument, notesLanguage } from '../lib/notes'
 import { fileStamp, suggestFilename } from '../lib/filename'
 import { DEFAULT_SHORTCUTS, formatAccelerator, isMacPlatform, type ShortcutAction } from '../lib/shortcuts'
@@ -194,6 +195,18 @@ export function Overlay({
       kind: 'notes',
     })
   }, [getTranscriptContext, settings.contextLength, settings.whisperModel, settings.transcriptionLanguage, transcriptSpeakers, sendMessage, reasoning])
+
+  // Speech coach: a grammar review of the user's own phrases (mic), standalone
+  // so the chat history and documents stay out of it.
+  const handleCoach = useCallback((speech: string) => {
+    const request = buildSpeechCoachRequest(speech, settings.contextLength, reasoning)
+    if (!request.context) return
+    sendMessage(request.prompt, undefined, {
+      context: request.context,
+      systemPrompt: request.systemPrompt,
+      standalone: true,
+    })
+  }, [settings.contextLength, sendMessage, reasoning])
 
   const handleSaveNotes = useCallback(async (markdown: string) => {
     const now = new Date()
@@ -501,6 +514,7 @@ export function Overlay({
               sendMessage('Summarize the conversation transcript into a bullet-point list of the key topics, where each topic has a short bold title followed by a brief explanation of what was said about it. Write everything in Brazilian Portuguese (pt-BR), regardless of the original language. Provide ONLY the list, nothing else.', undefined, { context: getTranscriptContext(), standalone: true })
             }}
             onNotes={handleGenerateNotes}
+            onCoach={handleCoach}
             onTranscriptChange={handleTranscriptChange}
             isConnected={isConnected}
             canLoadWhisper={settingsLoaded}
