@@ -72,7 +72,7 @@ With `npm run dev` the Microphone and Screen Recording permissions are asked for
 |---|---|---|
 | **Microphone** | Your voice | Mic and Both |
 | **Screen Recording** | System audio and screenshots | System, Both, screenshots |
-| **Keychain** (asked once) | Key of the encrypted session history | Save sessions |
+| **Keychain** (asked once) | Key of the encrypted session history and documents | Save sessions, Documents |
 
 ---
 
@@ -151,6 +151,7 @@ The UI is React + TypeScript in the system WebView; the backend is Rust (Tauri 2
 - Network: only huggingface.co, for model downloads you start. Nothing else, not even localhost.
 - The UI can't reach the network (Content-Security-Policy), and the app runs no local server.
 - Nothing is saved unless you turn on **Save sessions**; sessions are encrypted (AES-256-GCM, key in the Keychain) and never include screenshots.
+- Documents you add are kept as text excerpts, encrypted the same way and readable by your user only.
 - No telemetry, analytics, cookies, accounts or cloud sync.
 
 ---

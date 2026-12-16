@@ -105,12 +105,7 @@ impl Vault {
         if !is_valid_id(id) {
             return Err("Invalid session id".into());
         }
-        let cipher = self.cipher()?;
-        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
-        let sealed = cipher.encrypt(&nonce, json_text.as_bytes()).map_err(|_| "Encryption failed".to_string())?;
-        let mut blob = nonce.to_vec();
-        blob.extend_from_slice(&sealed);
-        let body = json!({ "version": FILE_VERSION, "encrypted": b64().encode(blob) }).to_string();
+        let body = seal_with(&self.cipher()?, json_text)?;
 
         fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         restrict(&self.dir, 0o700);
@@ -138,8 +133,36 @@ impl Vault {
     }
 }
 
+/// `{ version: 2, encrypted: base64(nonce || AES-256-GCM) }` for `text`
+fn seal_with(cipher: &Aes256Gcm, text: &str) -> Result<String, String> {
+    let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+    let sealed = cipher.encrypt(&nonce, text.as_bytes()).map_err(|_| "Encryption failed".to_string())?;
+    let mut blob = nonce.to_vec();
+    blob.extend_from_slice(&sealed);
+    Ok(json!({ "version": FILE_VERSION, "encrypted": b64().encode(blob) }).to_string())
+}
+
+/// Encrypts `text` with `key` in the same file format as the sessions
+pub fn seal(key: &[u8; 32], text: &str) -> Result<String, String> {
+    seal_with(&Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key)), text)
+}
+
+/// Whether `body` is a sealed file (whatever key it was sealed with)
+pub fn is_sealed(body: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(body).ok().is_some_and(|v| v.get("encrypted").is_some_and(Value::is_string))
+}
+
+/// The text of a sealed file, or `None` if it isn't one or `key` can't open it
+pub fn open(key: &[u8; 32], body: &[u8]) -> Option<String> {
+    open_with(&Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key)), body)
+}
+
 fn read_file(path: &Path, cipher: &Aes256Gcm) -> Option<String> {
-    let raw: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    open_with(cipher, &fs::read(path).ok()?)
+}
+
+fn open_with(cipher: &Aes256Gcm, body: &[u8]) -> Option<String> {
+    let raw: Value = serde_json::from_slice(body).ok()?;
     if raw.get("version")?.as_u64()? != FILE_VERSION {
         return None;
     }
@@ -152,15 +175,17 @@ fn read_file(path: &Path, cipher: &Aes256Gcm) -> Option<String> {
     String::from_utf8(plain).ok()
 }
 
+/// Sets unix permissions (no-op elsewhere); errors are ignored
 #[cfg(unix)]
-fn restrict(path: &Path, mode: u32) {
+pub fn restrict(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
 }
 #[cfg(not(unix))]
-fn restrict(_: &Path, _: u32) {}
+pub fn restrict(_: &Path, _: u32) {}
 
-fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
+/// Writes `data` to a file readable by this user only (mode 0600)
+pub fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
     use std::io::Write;
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -216,6 +241,17 @@ mod tests {
         vault.remove_all();
         assert!(vault.load_all().is_empty());
         fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn seal_and_open_round_trip_only_with_the_same_key() {
+        let body = seal(&[3; 32], "my CV").unwrap();
+        assert!(!body.contains("my CV"));
+        assert!(is_sealed(body.as_bytes()));
+        assert_eq!(open(&[3; 32], body.as_bytes()).as_deref(), Some("my CV"));
+        assert_eq!(open(&[4; 32], body.as_bytes()), None);
+        assert!(!is_sealed(br#"{"version":2,"docs":[]}"#));
+        assert!(!is_sealed(b"not json"));
     }
 
     #[test]
