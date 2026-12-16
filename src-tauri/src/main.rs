@@ -54,7 +54,7 @@ struct AppState {
     speaker: ghost_ai::speaker::SpeakerSlot,
     /// Speakers, echo and questions for the transcript being recorded
     labeler: Arc<Labeler>,
-    /// The user's documents for retrieval (index loaded on first use)
+    /// The user's documents for retrieval (encrypted index, loaded on first use)
     documents: DocumentStore,
     /// idle | loading | ready | error, and the error
     speaker_status: Mutex<(&'static str, Option<String>)>,
@@ -998,7 +998,7 @@ fn main() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             app.manage(AppState {
-                documents: DocumentStore::new(data_dir.join("documents")),
+                documents: DocumentStore::new(data_dir.join("documents"), vault::system_key),
                 data_dir,
                 engine: Engine::start(IDLE_UNLOAD),
                 started: Instant::now(),
