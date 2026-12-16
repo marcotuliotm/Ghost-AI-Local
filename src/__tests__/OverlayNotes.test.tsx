@@ -4,6 +4,7 @@ import { Overlay } from '../components/Overlay'
 import type { ChatMessage } from '../types'
 import { makeSettings } from './fixtures'
 import { NOTES_REQUEST } from '../lib/notes'
+import { COACH_REQUEST } from '../lib/coach'
 
 // Stub AudioCapture so tests can drive its callbacks directly
 vi.mock('../components/AudioCapture', () => ({
@@ -12,6 +13,7 @@ vi.mock('../components/AudioCapture', () => ({
       <button onClick={() => props.onTranscriptChange?.('A: can you send the draft by Friday?\nYou: yes, I will')}>set-transcript</button>
       <button onClick={() => props.onTranscriptChange?.('Maria: can you send the draft?\nYou: yes', ['Maria', 'You'])}>set-named-transcript</button>
       <button onClick={() => props.onNotes?.()}>stub-notes</button>
+      <button onClick={() => props.onCoach?.('I have went there')}>stub-coach</button>
       <span>{props.canLoadWhisper ? 'whisper-allowed' : 'whisper-waiting'}</span>
     </div>
   ),
@@ -139,5 +141,22 @@ describe('Overlay meeting notes', () => {
     const options = sendMessage.mock.calls[0][2]
     expect(options.context).toContain('Maria: can you send the draft?')
     expect(options.systemPrompt).toContain('(Maria, You;')
+  })
+})
+
+describe('Overlay speech coach', () => {
+  it('should request a grammar review of the user\'s speech without chat history', () => {
+    const sendMessage = vi.fn()
+    render(<Overlay {...props} sendMessage={sendMessage} />)
+    fireEvent.click(screen.getByText('set-transcript'))
+    fireEvent.click(screen.getByText('stub-coach'))
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+    const [prompt, screenshot, options] = sendMessage.mock.calls[0]
+    expect(prompt).toBe(COACH_REQUEST)
+    expect(screenshot).toBeUndefined()
+    expect(options.standalone).toBe(true)
+    expect(options.context).toContain('I have went there')
+    expect(options.context).not.toContain('send the draft') // the other side isn't reviewed
+    expect(options.systemPrompt).toContain('## Correções')
   })
 })

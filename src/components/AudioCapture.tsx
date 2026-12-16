@@ -26,6 +26,8 @@ interface AudioCaptureProps {
   onSummarizePT: () => void
   // Generate meeting notes from the transcript (parent builds the request)
   onNotes?: () => void
+  // Grammar review of what the user said (the mic phrases only)
+  onCoach?: (speech: string) => void
   // Formatted transcript (custom speaker names applied) and its speakers
   onTranscriptChange?: (text: string, speakers: string[]) => void
   isConnected: boolean
@@ -81,7 +83,7 @@ function speakerChipClass(label: string): string {
  * Questions mode send excerpts to the parent for reply suggestions.
  */
 
-export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNotes, onTranscriptChange, isConnected, canLoadWhisper = true, settings }: AudioCaptureProps) {
+export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNotes, onCoach, onTranscriptChange, isConnected, canLoadWhisper = true, settings }: AudioCaptureProps) {
   const [audioSource, setAudioSource] = useState<AudioSource>('system')
   const [segments, setSegments] = useState<TranscriptSegment[]>([])
   const [speakerNames, setSpeakerNames] = useState<SpeakerNames>({})
@@ -105,6 +107,9 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   const lastQuestionAtRef = useRef(0)
   // Speaker of the last mic text appended (Rust may retract it as an echo)
   const lastMicSpeakerRef = useRef<string | null>(null)
+  // What the user said: the mic phrases, whatever their label (Speakers off
+  // leaves them unlabeled). The Coach reviews only these.
+  const [mySpeech, setMySpeech] = useState<string[]>([])
   const transcriptScrollRef = useRef<HTMLDivElement>(null)
   const stickToBottomRef = useRef(true)
 
@@ -137,10 +142,12 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
     if (e.retract && micSpeaker !== null) {
       const retract = e.retract
       updateSegments(segs => removeTrailingText(segs, micSpeaker, retract))
+      setMySpeech(lines => (lines.length > 0 && lines[lines.length - 1] === retract.trim() ? lines.slice(0, -1) : lines))
     }
     const speaker = e.speaker ?? ''
     updateSegments(segs => appendToSegments(segs, speaker, text))
     lastMicSpeakerRef.current = e.channel === 'mic' ? speaker : null
+    if (e.channel === 'mic') setMySpeech(lines => [...lines, text])
 
     // Questions mode: answer as soon as the other side asks something
     const now = Date.now()
@@ -208,6 +215,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
     setSpeakerNames({})
     setRenaming(null)
     lastMicSpeakerRef.current = null
+    setMySpeech([])
     if (native) window.ghostAPI.nativeAudio.reset().catch(() => {})
   }, [updateSegments])
 
@@ -250,6 +258,11 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
     setOfferNotes(false)
     onNotes()
   }, [transcriptText, onNotes])
+
+  const handleCoach = useCallback(() => {
+    if (mySpeech.length === 0 || !onCoach) return
+    onCoach(mySpeech.join('\n'))
+  }, [mySpeech, onCoach])
 
   const handleClearTranscript = useCallback(() => {
     setOfferNotes(false)
@@ -681,6 +694,18 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
                   title="Generate meeting notes (summary, decisions, action items, open questions)"
                 >
                   Notes
+                </button>
+              )}
+              {onCoach && (
+                <button
+                  onClick={handleCoach}
+                  disabled={!isConnected || mySpeech.length === 0}
+                  className="px-2 py-0.5 rounded-full text-subhead font-medium bg-teal-500/15 dark:bg-teal-500/25 text-teal-700 dark:text-teal-300 hover:bg-teal-500/25 dark:hover:bg-teal-500/35 disabled:opacity-30 transition-colors"
+                  title={mySpeech.length > 0
+                    ? 'Review the grammar of what you said, with tips to improve'
+                    : 'Coach reviews what you said: record with Mic or Both'}
+                >
+                  Coach
                 </button>
               )}
               <button

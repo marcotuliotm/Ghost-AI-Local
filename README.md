@@ -105,7 +105,7 @@ Defaults, all configurable in Settings > Shortcuts:
 | **System** | Desktop audio (meetings, calls, videos) |
 | **Both** | Mic and system on separate channels; echo from your speakers is filtered |
 
-Buttons: **Speakers** (A/B/C by voice), **Questions**, **Auto**, **Suggest reply**, **Summarize**, **Summary PT**, **Notes**, **Save**, **Clear**. A dropped capture restarts by itself without losing the transcript. The Help panel (`?`) describes every button.
+Buttons: **Speakers** (A/B/C by voice), **Questions**, **Auto**, **Suggest reply**, **Summarize**, **Summary PT**, **Notes**, **Coach** (grammar review of what you said, with tips), **Save**, **Clear**. A dropped capture restarts by itself without losing the transcript. The Help panel (`?`) describes every button.
 
 ---
 
