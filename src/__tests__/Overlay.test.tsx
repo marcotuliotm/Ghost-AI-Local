@@ -270,6 +270,16 @@ describe('Overlay', () => {
       expect(screen.queryByRole('menu', { name: 'Presets' })).not.toBeInTheDocument()
     })
 
+    it('should close the preset menu with Esc and report it as expanded while open', () => {
+      render(<Overlay {...defaultProps} />)
+      const button = screen.getByRole('button', { name: 'Change preset (General)' })
+      expect(button).toHaveAttribute('aria-expanded', 'false')
+      fireEvent.click(button)
+      expect(button).toHaveAttribute('aria-expanded', 'true')
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(screen.queryByRole('menu', { name: 'Presets' })).not.toBeInTheDocument()
+    })
+
     it('should show the quick actions of the active preset', () => {
       const sendMessage = vi.fn()
       render(
@@ -346,6 +356,28 @@ describe('Overlay', () => {
     it('should not show before the first request', () => {
       render(<Overlay {...defaultProps} />)
       expect(screen.queryByRole('meter')).toBeNull()
+    })
+  })
+
+  describe('accessibility', () => {
+    it('gives every toolbar icon button an accessible name', () => {
+      render(<Overlay {...defaultProps} onCompact={vi.fn()} onOpenDocuments={vi.fn()} onOpenHistory={vi.fn()} />)
+      for (const name of [
+        /Compact mode/, 'Documents', 'Session history', /Change preset/, 'Change model',
+        /Capture full screen/, /Capture screen region/, 'Save conversation to .txt', 'Clear chat',
+        'Settings', 'Help - Shortcuts & buttons', 'Send',
+      ]) {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument()
+      }
+    })
+
+    it('lists the models as a menu that Esc closes', () => {
+      render(<Overlay {...defaultProps} models={[{ name: 'llama.cpp/gemma-4-E4B-it.Q4_K_M' } as never]} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Change model' }))
+      expect(screen.getByRole('menu', { name: 'Models' })).toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: /Gemma 4 E4B/ })).toBeInTheDocument()
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(screen.queryByRole('menu', { name: 'Models' })).not.toBeInTheDocument()
     })
   })
 })

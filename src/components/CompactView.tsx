@@ -53,6 +53,7 @@ export function CompactView({ messages, isStreaming, onExpand, shortcutLabel }: 
           onClick={onExpand}
           className="p-1 rounded hover:bg-ghost-fill-strong transition-colors"
           title={`Expand (${shortcutLabel})`}
+          aria-label="Expand"
         >
           <svg className="w-3 h-3 text-ghost-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4" />

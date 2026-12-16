@@ -28,7 +28,7 @@ function summaryLine(s: SessionSummary): string {
 
 function BackButton({ onClick, title }: { onClick: () => void; title: string }) {
   return (
-    <button onClick={onClick} className="p-1 rounded hover:bg-ghost-fill-strong transition-colors no-drag" title={title}>
+    <button onClick={onClick} className="p-1 rounded hover:bg-ghost-fill-strong transition-colors no-drag" title={title} aria-label={title}>
       <svg className="w-4 h-4 text-ghost-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
       </svg>

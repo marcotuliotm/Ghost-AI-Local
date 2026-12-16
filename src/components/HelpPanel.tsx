@@ -17,6 +17,8 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
           <button
             onClick={onBack}
             className="p-1 rounded hover:bg-ghost-fill-strong transition-colors no-drag"
+            title="Back"
+            aria-label="Back"
           >
             <svg className="w-4 h-4 text-ghost-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />

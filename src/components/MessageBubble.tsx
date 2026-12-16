@@ -84,8 +84,9 @@ export function MessageBubble({ message, onSaveNotes }: MessageBubbleProps) {
           {message.content && !message.isStreaming && (
             <button
               onClick={handleCopy}
-              className={`${message.kind === 'notes' && onSaveNotes ? '' : 'ml-auto '}p-0.5 rounded text-ghost-text-muted opacity-0 group-hover:opacity-100 hover:bg-ghost-fill-strong transition-all`}
+              className={`${message.kind === 'notes' && onSaveNotes ? '' : 'ml-auto '}p-0.5 rounded text-ghost-text-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-ghost-fill-strong transition-all`}
               title={copied ? 'Copied!' : 'Copy message'}
+              aria-label={copied ? 'Copied' : 'Copy message'}
             >
               {copied ? (
                 <svg className="w-3 h-3 text-ghost-success" fill="none" viewBox="0 0 24 24" stroke="currentColor">
