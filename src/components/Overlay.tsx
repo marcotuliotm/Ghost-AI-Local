@@ -14,15 +14,22 @@ import { fileStamp, suggestFilename } from '../lib/filename'
 import { DEFAULT_SHORTCUTS, formatAccelerator, isMacPlatform, type ShortcutAction } from '../lib/shortcuts'
 import { modelDisplayName } from '../lib/llamacpp'
 
-// Close a dropdown when clicking outside of it
+// Close a dropdown when clicking outside of it, or with Esc
 function useClickOutside(ref: RefObject<HTMLElement>, open: boolean, close: () => void) {
   useEffect(() => {
     if (!open) return
     const handleClickOutside = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) close()
     }
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+    }
     document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleKey)
+    }
   }, [ref, open, close])
 }
 
@@ -236,6 +243,7 @@ export function Overlay({
               onClick={onCompact}
               className="tool-btn"
               title={`Compact mode (${keys('compactMode')})`}
+              aria-label={`Compact mode (${keys('compactMode')})`}
             >
               <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5" />
@@ -249,6 +257,7 @@ export function Overlay({
               onClick={onOpenDocuments}
               className="tool-btn"
               title="Documents"
+              aria-label="Documents"
             >
               <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
@@ -262,6 +271,7 @@ export function Overlay({
               onClick={onOpenHistory}
               className="tool-btn"
               title="Session history"
+              aria-label="Session history"
             >
               <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -275,8 +285,11 @@ export function Overlay({
           <div className="relative" ref={presetMenuRef}>
             <button
               onClick={() => setShowPresetMenu(prev => !prev)}
+              aria-haspopup="menu"
+              aria-expanded={showPresetMenu}
               className="tool-btn"
               title={`Change preset (${activePreset.name})`}
+              aria-label={`Change preset (${activePreset.name})`}
             >
               <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
@@ -309,8 +322,11 @@ export function Overlay({
           <div className="relative" ref={modelMenuRef}>
             <button
               onClick={() => setShowModelMenu(prev => !prev)}
+              aria-haspopup="menu"
+              aria-expanded={showModelMenu}
               className="tool-btn"
               title="Change model"
+              aria-label="Change model"
             >
               <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
@@ -318,13 +334,14 @@ export function Overlay({
             </button>
 
             {showModelMenu && (
-              <div className="absolute right-0 mt-1 w-44 max-h-64 overflow-y-auto popover rounded-lg z-50 py-1">
+              <div className="absolute right-0 mt-1 w-44 max-h-64 overflow-y-auto popover rounded-lg z-50 py-1" role="menu" aria-label="Models">
                 {models.length === 0 && (
                   <div className="px-3 py-2 text-callout text-ghost-text-muted">No models found</div>
                 )}
                 {models.map(model => (
                   <button
                     key={model.name}
+                    role="menuitem"
                     onClick={() => {
                       updateSettings({ selectedModel: model.name })
                       setShowModelMenu(false)
@@ -348,6 +365,7 @@ export function Overlay({
             onClick={analyzeScreenshot}
             className="tool-btn"
             title={`Capture full screen (${keys('screenshot')})`}
+            aria-label={`Capture full screen (${keys('screenshot')})`}
           >
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
@@ -360,6 +378,7 @@ export function Overlay({
             onClick={analyzeScreenshotCrop}
             className="tool-btn"
             title={`Capture screen region (${keys('cropScreenshot')})`}
+            aria-label={`Capture screen region (${keys('cropScreenshot')})`}
           >
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 3v4M3 7h4m10 0h4M17 3v4M7 17v4M3 17h4m10 0h4m-4-14v14H7V3" />
@@ -374,6 +393,7 @@ export function Overlay({
             disabled={messages.length === 0 || isSaving}
             className="tool-btn"
             title="Save conversation to .txt"
+            aria-label="Save conversation to .txt"
           >
             {isSaving ? (
               <svg className="text-ghost-accent animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -391,6 +411,7 @@ export function Overlay({
             onClick={clearChat}
             className="tool-btn"
             title="Clear chat"
+            aria-label="Clear chat"
           >
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -404,6 +425,7 @@ export function Overlay({
             onClick={onOpenSettings}
             className="tool-btn"
             title="Settings"
+            aria-label="Settings"
           >
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
@@ -416,6 +438,7 @@ export function Overlay({
             onClick={onOpenHelp}
             className="tool-btn"
             title="Help - Shortcuts & buttons"
+            aria-label="Help - Shortcuts & buttons"
           >
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />

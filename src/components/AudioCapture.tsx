@@ -558,6 +558,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
                   onClick={() => changeInterval(-5)}
                   className="w-4 h-4 flex items-center justify-center rounded text-subhead bg-ghost-fill text-ghost-text-muted hover:bg-ghost-fill-strong transition-colors"
                   title="Decrease auto-send interval"
+                  aria-label="Decrease auto-send interval"
                 >
                   -
                 </button>
@@ -568,6 +569,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
                   onClick={() => changeInterval(5)}
                   className="w-4 h-4 flex items-center justify-center rounded text-subhead bg-ghost-fill text-ghost-text-muted hover:bg-ghost-fill-strong transition-colors"
                   title="Increase auto-send interval"
+                  aria-label="Increase auto-send interval"
                 >
                   +
                 </button>
@@ -645,6 +647,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
                 onClick={() => setOfferNotes(false)}
                 className="px-1 rounded hover:bg-ghost-fill-strong transition-colors"
                 title="Dismiss"
+                aria-label="Dismiss"
               >
                 ×
               </button>

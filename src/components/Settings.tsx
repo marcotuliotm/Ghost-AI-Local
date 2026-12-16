@@ -108,6 +108,8 @@ export function SettingsPanel({
           <button
             onClick={handleBack}
             className="p-1 rounded hover:bg-ghost-fill-strong transition-colors no-drag"
+            title="Back"
+            aria-label="Back"
           >
             <svg className="w-4 h-4 text-ghost-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
@@ -322,6 +324,7 @@ export function SettingsPanel({
                     onClick={() => editActivePreset({ quickActions: activePreset.quickActions.filter((_, j) => j !== i) })}
                     className="p-1 rounded text-ghost-text-muted hover:text-ghost-error hover:bg-ghost-fill-strong transition-colors"
                     title="Remove quick action"
+                    aria-label="Remove quick action"
                   >
                     ×
                   </button>

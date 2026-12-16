@@ -260,3 +260,15 @@ html, body, #root {
 .animate-indeterminate {
   animation: indeterminate 1.5s ease-in-out infinite;
 }
+
+/* Keyboard focus: a visible accent ring on controls reached with Tab (mouse
+   clicks don't show it). Text fields keep their own focus border. */
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+[role="menuitem"]:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 1px;
+}

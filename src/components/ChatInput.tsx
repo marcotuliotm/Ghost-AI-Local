@@ -89,6 +89,7 @@ export const ChatInput = forwardRef<HTMLInputElement, ChatInputProps>(
               onClick={onStop}
               className="w-8 h-8 flex items-center justify-center flex-shrink-0 rounded-full bg-ghost-error/80 hover:bg-ghost-error transition-colors"
               title="Stop generating (Esc)"
+              aria-label="Stop generating"
             >
               <svg className="w-3.5 h-3.5 text-white" fill="currentColor" viewBox="0 0 24 24">
                 <rect x="6" y="6" width="12" height="12" rx="2" />
@@ -100,6 +101,7 @@ export const ChatInput = forwardRef<HTMLInputElement, ChatInputProps>(
               disabled={!input.trim() || isStreaming || !isConnected}
               className="w-8 h-8 flex items-center justify-center flex-shrink-0 rounded-full bg-ghost-accent hover:bg-ghost-accent-hover disabled:opacity-30 disabled:hover:bg-ghost-accent transition-colors"
               title="Send"
+              aria-label="Send"
             >
               <svg className="w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 19V5m0 0l-7 7m7-7l7 7" />
