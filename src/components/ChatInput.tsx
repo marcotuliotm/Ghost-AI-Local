@@ -1,4 +1,5 @@
 import { forwardRef, useState, useCallback, useEffect } from 'react'
+import { MAX_QUEUED_REQUESTS } from '../hooks/useGhostAI'
 
 interface ChatInputProps {
   onSend: (message: string) => void
@@ -27,25 +28,43 @@ export const ChatInput = forwardRef<HTMLInputElement, ChatInputProps>(
       return () => window.removeEventListener('keydown', handleKey)
     }, [isStreaming, onStop])
 
+    // While a reply streams the field stays usable: what is sent then waits
+    // in the queue and runs after the reply. A full queue would drop the
+    // oldest request, so sending waits until there is room.
+    const queueFull = isStreaming && queuedCount >= MAX_QUEUED_REQUESTS
+    const canSend = !!input.trim() && isConnected && !queueFull
+
     const handleSubmit = useCallback(
       (e: React.FormEvent) => {
         e.preventDefault()
-        if (!input.trim() || isStreaming || !isConnected) return
+        if (!canSend) return
         onSend(input.trim())
         setInput('')
       },
-      [input, isStreaming, isConnected, onSend]
+      [input, canSend, onSend]
     )
 
     const handleKeyDown = useCallback(
-      (e: React.KeyboardEvent) => {
-        if (e.key === 'Escape') {
+      (e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (e.key !== 'Escape') return
+        if (input) {
+          // First Esc clears the draft only; it does not stop the reply
+          e.stopPropagation()
           setInput('')
-          ;(e.target as HTMLInputElement).blur()
+        } else {
+          e.currentTarget.blur()
         }
       },
-      []
+      [input]
     )
+
+    const placeholder = !isConnected
+      ? 'No model downloaded...'
+      : isStreaming
+        ? queueFull
+          ? `Generating response... (${queuedCount} queued, queue full)`
+          : `Generating response... type to queue the next one${queuedCount > 0 ? ` (${queuedCount} queued)` : ''}`
+        : `Ask something... (${focusShortcut})`
 
     return (
       <form
@@ -60,15 +79,10 @@ export const ChatInput = forwardRef<HTMLInputElement, ChatInputProps>(
               value={input}
               onChange={e => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={
-                !isConnected
-                  ? 'No model downloaded...'
-                  : isStreaming
-                    ? `Generating response...${queuedCount > 0 ? ` (${queuedCount} queued)` : ''}`
-                    : `Ask something... (${focusShortcut})`
-              }
-              disabled={!isConnected || isStreaming}
-              className="w-full bg-ghost-fill border border-ghost-border rounded-full px-3.5 py-2 text-body text-ghost-text placeholder-ghost-text-muted/50 focus:outline-none focus:border-ghost-accent focus:ring-2 focus:ring-ghost-accent/30 transition-colors disabled:opacity-40"
+              placeholder={placeholder}
+              aria-label="Message"
+              disabled={!isConnected}
+              className={`w-full bg-ghost-fill border border-ghost-border rounded-full pl-3.5 ${isStreaming ? 'pr-8' : 'pr-3.5'} py-2 text-body text-ghost-text placeholder-ghost-text-muted/50 focus:outline-none focus:border-ghost-accent focus:ring-2 focus:ring-ghost-accent/30 transition-colors disabled:opacity-40`}
               autoComplete="off"
               spellCheck={false}
             />
@@ -83,7 +97,20 @@ export const ChatInput = forwardRef<HTMLInputElement, ChatInputProps>(
             )}
           </div>
 
-          {isStreaming && onStop ? (
+          {(!isStreaming || !onStop || input.trim()) && (
+            <button
+              type="submit"
+              disabled={!canSend}
+              className="w-8 h-8 flex items-center justify-center flex-shrink-0 rounded-full bg-ghost-accent hover:bg-ghost-accent-hover disabled:opacity-30 disabled:hover:bg-ghost-accent transition-colors"
+              title={isStreaming ? (queueFull ? 'Queue full' : 'Queue (runs after this reply)') : 'Send'}
+              aria-label={isStreaming ? 'Queue message' : 'Send'}
+            >
+              <svg className="w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 19V5m0 0l-7 7m7-7l7 7" />
+              </svg>
+            </button>
+          )}
+          {isStreaming && onStop && (
             <button
               type="button"
               onClick={onStop}
@@ -93,18 +120,6 @@ export const ChatInput = forwardRef<HTMLInputElement, ChatInputProps>(
             >
               <svg className="w-3.5 h-3.5 text-white" fill="currentColor" viewBox="0 0 24 24">
                 <rect x="6" y="6" width="12" height="12" rx="2" />
-              </svg>
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={!input.trim() || isStreaming || !isConnected}
-              className="w-8 h-8 flex items-center justify-center flex-shrink-0 rounded-full bg-ghost-accent hover:bg-ghost-accent-hover disabled:opacity-30 disabled:hover:bg-ghost-accent transition-colors"
-              title="Send"
-              aria-label="Send"
-            >
-              <svg className="w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 19V5m0 0l-7 7m7-7l7 7" />
               </svg>
             </button>
           )}
