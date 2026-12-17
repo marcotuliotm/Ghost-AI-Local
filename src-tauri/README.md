@@ -65,6 +65,7 @@ which Tauri bundles.
 | `src/hooks/useNativeAudioGraph.ts` | Capture driven by `nativeAudio` events: phrases arrive transcribed and labeled (speaker, question, echo retraction) |
 | `src-tauri/src/sessions.rs` | Session history: sanitizing (no screenshots or reasoning on disk), search with snippets, Markdown export, deleted-this-run ids, Electron import |
 | `src-tauri/src/vault.rs` | Encrypted session files (AES-256-GCM, key created in the Keychain on first use; nothing is saved without it) |
+| `src-tauri/src/settings.rs` | `settings.json`: atomic, mode 0600 in a 0700 folder, JSON object of at most 1 MB |
 | `src-tauri/src/speaker.rs` | Speaker embeddings: wavlm-base-plus-sv ONNX run by tract (pure Rust) on a fixed 4 s window (short phrases repeated, long ones centered) |
 | `src-tauri/src/legacy.rs` | Sessions saved by the old Electron app: finding them, Chromium OSCrypt v10 decryption (PBKDF2-SHA1 + AES-128-CBC), the Keychain password, the imported-ids list |
 | `src-tauri/src/docs.rs` / `documents.rs` | Reading picked documents (PDF text, UTF-8); chunking, the index file and keyword search (BM25) |

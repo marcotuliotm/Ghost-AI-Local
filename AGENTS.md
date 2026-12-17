@@ -80,7 +80,7 @@ Ghost-AI-Local/
 │   ├── src/macos.rs          # NSWindow calls, pointer, permissions, ScreenCaptureKit screenshot
 │   ├── src/engine.rs, gemma.rs, models.rs   # In-process Gemma 4, prompt format/reasoning parser, catalog + downloads
 │   ├── src/capture.rs, segmenter.rs, listen.rs, whisper.rs, speaker.rs, diarize.rs # Audio → phrases → text → speaker / echo / question
-│   ├── src/vault.rs, legacy.rs, docs.rs, documents.rs, markdown.rs, navigation.rs, screen.rs, geometry.rs
+│   ├── src/vault.rs, settings.rs, legacy.rs, docs.rs, documents.rs, markdown.rs, navigation.rs, screen.rs, geometry.rs
 │   ├── src/bin/listen.rs, bench.rs # Headless checks (capture + Whisper + speakers; Gemma benchmark)
 │   ├── whisper.cpp/          # Vendored whisper.cpp + C shim
 │   ├── build.rs              # whisper.cpp against llama.cpp's ggml; macOS link fixes (Swift libs, libclang_rt)
@@ -301,7 +301,7 @@ The **Coach** button reviews the grammar of what the user said. `AudioCapture` k
 In the UI, `useWhisper(model)` reports `needsReload` when the loaded model differs from the selected one. `AudioCapture` reloads right away when idle; while recording it shows a notice and reloads after Stop. A language change applies to the next phrase. Whisper isn't loaded until persisted settings are in (`canLoadWhisper` ← `settingsLoaded`) so the default model isn't downloaded when another one was saved.
 
 ### Settings persistence
-Settings are stored as `<app data>/settings.json` (`settings_load` / `settings_save`, written atomically; on the first run the old Electron app's file is read if there's none). Rust stores the object as-is; the UI owns the schema. On load, `mergeSettings(DEFAULT_SETTINGS, stored)` (`src/lib/settings.ts`) keeps only known keys whose type matches the default, so fields added later get defaults and obsolete ones (the legacy `language`, the old top-level `systemPrompt`/`suggestReplyPrompt`) are dropped; it also validates the Whisper model/language and the active preset id. `useGhostAI` doesn't save until the load finished (`settingsLoaded`), then saves on every change. The "auto-select first model" also waits for the load, so it can't be overwritten by it.
+Settings are stored as `<app data>/settings.json` (`settings_load` / `settings_save` over `src-tauri/src/settings.rs`: written atomically, mode 0600 in a 0700 folder since presets can hold personal prompts; only a JSON object of at most 1 MB is saved or loaded; a file left readable by an older version is tightened when read; on the first run the old Electron app's file is read, never changed, if there's none). The app data folder itself is set to 0700 at startup. Rust stores the object as-is; the UI owns the schema. On load, `mergeSettings(DEFAULT_SETTINGS, stored)` (`src/lib/settings.ts`) keeps only known keys whose type matches the default, so fields added later get defaults and obsolete ones (the legacy `language`, the old top-level `systemPrompt`/`suggestReplyPrompt`) are dropped; it also validates the Whisper model/language and the active preset id. `useGhostAI` doesn't save until the load finished (`settingsLoaded`), then saves on every change. The "auto-select first model" also waits for the load, so it can't be overwritten by it.
 
 ### Transcript box is resizable via CSS `resize-y`
 The transcript div uses `resize-y` with Tailwind classes (`h-24 min-h-[48px] max-h-[480px]`) instead of a React-controlled `style.height`. This is intentional: setting height via a React style prop would reset the user's drag on every re-render (which happens frequently during transcription). The native resize handle writes inline style directly to the DOM, bypassing React's reconciler.
@@ -439,7 +439,7 @@ Some Rust tests use real models when env vars point at them (e.g. `GHOST_SPEAKER
 - No external network calls except to `huggingface.co` (model downloads, only when the user clicks Download: Whisper, the speaker model, built-in Gemma 4 models and their image support). llama.cpp and whisper.cpp run in process and open no sockets
 - The UI runs under a CSP whose `connect-src` allows only Tauri's IPC (see "Content-Security-Policy"); Rust connects only to huggingface.co (`models.rs`)
 - The overlay is hidden from screen sharing by default (window content protection)
-- Settings (incl. prompts) are stored only locally in `<app data>/settings.json`; `whisper_load` only accepts model ids from `WHISPER_MODELS`
+- Settings (incl. prompts) are stored only locally in `<app data>/settings.json` (0600, folder 0700, ≤1 MB); `whisper_load` only accepts model ids from `WHISPER_MODELS`
 - Documents and their index stay in `<app data>/documents/` and are searched in the app
 - Session history is opt-in (`saveSessions` default false), stays in `<app data>/sessions/` encrypted (AES-256-GCM, key in the Keychain), and never stores screenshots; the Electron sessions' Keychain password is read only when the user clicks Import
 - Tauri capabilities (`src-tauri/capabilities/`) grant the UI only the core APIs and the app's own commands; file access goes through those commands (dialogs, app-data files), never a general filesystem API
