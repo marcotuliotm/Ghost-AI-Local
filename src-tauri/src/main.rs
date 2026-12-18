@@ -23,6 +23,7 @@ use ghost_ai::gemma::Message;
 use ghost_ai::listen::{ListenEvent, Pipeline};
 use ghost_ai::models::{self, CATALOG};
 use ghost_ai::sessions::SessionStore;
+use ghost_ai::settings;
 use ghost_ai::vault::{self, Vault};
 use ghost_ai::whisper;
 use ghost_ai::docs;
@@ -89,29 +90,17 @@ fn electron_data_dirs() -> Vec<PathBuf> {
 
 #[tauri::command]
 fn settings_load(state: State<'_, AppState>) -> Value {
-    let own = state.data_dir.join("settings.json");
     // First run on Tauri: start from the Electron app's settings, if any
-    let candidates = std::iter::once(own).chain(electron_data_dirs().into_iter().map(|d| d.join("settings.json")));
-    for path in candidates {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Ok(settings) = serde_json::from_str::<Value>(&text) {
-                return json!({ "settings": settings });
-            }
-        }
-    }
-    json!({ "settings": null })
+    let candidates: Vec<PathBuf> = std::iter::once(state.data_dir.join(settings::FILE_NAME))
+        .chain(electron_data_dirs().into_iter().map(|d| d.join("settings.json")))
+        .collect();
+    json!({ "settings": settings::load(&candidates) })
 }
 
+/// Written mode 0600 in a 0700 folder; refuses non-objects and anything over 1 MB (settings.rs)
 #[tauri::command]
 fn settings_save(state: State<'_, AppState>, settings: Value) -> Value {
-    let result = (|| -> Result<(), String> {
-        std::fs::create_dir_all(&state.data_dir).map_err(|e| e.to_string())?;
-        let path = state.data_dir.join("settings.json");
-        let tmp = state.data_dir.join("settings.json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
-    })();
-    match result {
+    match settings::save(&state.data_dir, &settings) {
         Ok(()) => json!({ "success": true }),
         Err(e) => json!({ "success": false, "error": e }),
     }
@@ -997,6 +986,8 @@ fn main() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
+            // Settings, models and the session/document folders: this user only
+            vault::restrict(&data_dir, 0o700);
             app.manage(AppState {
                 documents: DocumentStore::new(data_dir.join("documents"), vault::system_key),
                 data_dir,
