@@ -395,7 +395,7 @@ async fn whisper_load(app: AppHandle, model: String, allow_download: Option<bool
             return Ok(());
         }
         whisper_progress(&a, "download", &format!("Downloading {}…", entry.label), 0.0, entry.id);
-        models::download_file(&whisper::url(entry), entry.file, entry.size, &dir, &AtomicBool::new(false), |d, t| {
+        models::download_file(&whisper::url(entry), entry.file, entry.size, entry.sha256, &dir, &AtomicBool::new(false), |d, t| {
             let pct = if t > 0 { d as f64 * 100.0 / t as f64 } else { 0.0 };
             whisper_progress(&a, "download", &format!("Downloading {}… {:.0}%", entry.label, pct), pct, entry.id);
         })
@@ -469,7 +469,7 @@ async fn speaker_load(app: AppHandle, allow_download: Option<bool>) -> Value {
             None => {
                 embed_progress(&a, "download", "Downloading speaker model…", 0.0);
                 let file = speaker::FILE.rsplit('/').next().unwrap_or(speaker::FILE);
-                models::download_file(&speaker::url(), file, speaker::SIZE, &speaker::model_dir(&own), &AtomicBool::new(false), |d, t| {
+                models::download_file(&speaker::url(), file, speaker::SIZE, speaker::SHA256, &speaker::model_dir(&own), &AtomicBool::new(false), |d, t| {
                     let pct = if t > 0 { (d as f64 * 100.0 / t as f64).round() } else { 0.0 };
                     embed_progress(&a, "download", &format!("Downloading speaker model… {pct:.0}%"), pct);
                 })?

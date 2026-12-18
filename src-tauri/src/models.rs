@@ -17,12 +17,16 @@ pub struct CatalogModel {
     pub repo: &'static str,
     pub file: &'static str,
     pub size: u64,
+    /// SHA-256 of `file` (Hugging Face's LFS oid): checked before the
+    /// download is renamed into place
+    pub sha256: &'static str,
     pub description: &'static str,
     /// Image support: the vision projector (mmproj) GGUF and its size. It is
     /// downloaded next to the model under `vision_file`.
     pub vision_path: &'static str,
     pub vision_file: &'static str,
     pub vision_size: u64,
+    pub vision_sha256: &'static str,
 }
 
 pub const CATALOG: &[CatalogModel] = &[
@@ -32,10 +36,12 @@ pub const CATALOG: &[CatalogModel] = &[
         repo: "giladgd/gemma-4-E2B-it-GGUF",
         file: "gemma-4-E2B-it.Q4_K_M.gguf",
         size: 3_455_404_448,
+        sha256: "c10fa97adc2a86c96efb3987922517257bb4a08aabe171247af6968d7d85e68f",
         description: "Fastest. Works on 8 GB of memory.",
         vision_path: "mmproj/gemma-4-E2B-it.mmproj.Q8_0.gguf",
         vision_file: "gemma-4-E2B-it.mmproj.Q8_0.gguf",
         vision_size: 557_368_256,
+        vision_sha256: "062835987fa04c62cd1f2aa350b9a1b452da7ec1d7a75ded056e4eccfae68411",
     },
     CatalogModel {
         id: "gemma-4-e4b",
@@ -43,10 +49,12 @@ pub const CATALOG: &[CatalogModel] = &[
         repo: "giladgd/gemma-4-E4B-it-GGUF",
         file: "gemma-4-E4B-it.Q4_K_M.gguf",
         size: 5_390_341_568,
+        sha256: "9d8d2a0cb80678afaaaf1ade462e508e7834ec2ecf9030248414e61373d90758",
         description: "Recommended. Needs 16 GB of memory.",
         vision_path: "mmproj/gemma-4-E4B-it.mmproj.Q8_0.gguf",
         vision_file: "gemma-4-E4B-it.mmproj.Q8_0.gguf",
         vision_size: 559_875_008,
+        vision_sha256: "2d7c36fc3ee0c648e43e95c0a7f36e9e52289cc477ad8ce14cc5d2805c852323",
     },
     CatalogModel {
         id: "gemma-4-12b",
@@ -54,10 +62,12 @@ pub const CATALOG: &[CatalogModel] = &[
         repo: "giladgd/gemma-4-12B-it-GGUF",
         file: "gemma-4-12B-it.Q4_K_M.gguf",
         size: 7_381_382_336,
+        sha256: "3ee029a0437c2df358f4fd789e2063d9dea7155735d66bace416ae590052f212",
         description: "Best answers, slower. Needs 24 GB of memory.",
         vision_path: "mmproj/gemma-4-12B-it.mmproj.Q8_0.gguf",
         vision_file: "gemma-4-12B-it.mmproj.Q8_0.gguf",
         vision_size: 158_987_904,
+        vision_sha256: "4ab941950a35b3159ab1984b72e9e01e2a25d591de5d7862b1cd7f28ce9be2d5",
     },
 ];
 
@@ -190,25 +200,27 @@ pub fn download(
         Some(path) => path,
         None => {
             let url = format!("https://huggingface.co/{}/resolve/main/{}", model.repo, model.file);
-            let path = download_file(&url, model.file, model.size, dir, cancel, |d, _| progress(d, total))?;
+            let path = download_file(&url, model.file, model.size, model.sha256, dir, cancel, |d, _| progress(d, total))?;
             done = model.size;
             path
         }
     };
     if !has_vision {
         let url = format!("https://huggingface.co/{}/resolve/main/{}", model.repo, model.vision_path);
-        download_file(&url, model.vision_file, model.vision_size, dir, cancel, |d, _| progress(done + d, total))?;
+        download_file(&url, model.vision_file, model.vision_size, model.vision_sha256, dir, cancel, |d, _| progress(done + d, total))?;
     }
     Ok(target)
 }
 
 /// Download `url` into `dir/file`, resuming a partial `.download` file and
-/// checking the exact size before the rename. Shared by the Gemma and Whisper
+/// checking the exact size and SHA-256 before the rename, so a file that was
+/// swapped or corrupted on the way (or upstream) is never loaded. Shared by the Gemma and Whisper
 /// catalogs (huggingface.co only).
 pub fn download_file(
     url: &str,
     file_name: &str,
     expected_size: u64,
+    expected_sha256: &str,
     dir: &Path,
     cancel: &AtomicBool,
     mut progress: impl FnMut(u64, u64),
@@ -275,9 +287,38 @@ pub fn download_file(
         let _ = fs::remove_file(&partial);
         return Err(format!("Download incomplete ({size} of {} bytes). Try again.", expected_size));
     }
+    if !sha256_matches(&partial, expected_sha256, cancel)? {
+        let _ = fs::remove_file(&partial);
+        return Err("Downloaded file failed its integrity check (SHA-256) and was deleted. Try again.".into());
+    }
     fs::rename(&partial, &target).map_err(|e| e.to_string())?;
     progress(expected_size, expected_size);
     Ok(target)
+}
+
+/// Whether the file's SHA-256 is `expected` (lowercase hex). Reads in 1 MB
+/// blocks so multi-GB models don't sit in memory; honours `cancel`.
+pub fn sha256_matches(path: &Path, expected: &str, cancel: &AtomicBool) -> Result<bool, String> {
+    use sha2::{Digest, Sha256};
+    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(false);
+    }
+    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Download canceled".into());
+        }
+        let n = file.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let digest = hasher.finalize();
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    Ok(hex.eq_ignore_ascii_case(expected))
 }
 
 #[cfg(test)]
@@ -307,8 +348,36 @@ mod tests {
             assert!(!ok(bad), "{bad}");
         }
         let cancel = AtomicBool::new(false);
-        let err = download_file("https://example.com/x.gguf", "x.gguf", 1, &std::env::temp_dir(), &cancel, |_, _| {}).unwrap_err();
+        let err = download_file("https://example.com/x.gguf", "x.gguf", 1, "", &std::env::temp_dir(), &cancel, |_, _| {}).unwrap_err();
         assert!(err.contains("huggingface.co"));
+    }
+
+    #[test]
+    fn sha256_check_accepts_only_the_exact_file() {
+        let path = std::env::temp_dir().join(format!("ghost-sha-{}", std::process::id()));
+        fs::write(&path, b"abc").unwrap();
+        let cancel = AtomicBool::new(false);
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert!(sha256_matches(&path, abc, &cancel).unwrap());
+        assert!(sha256_matches(&path, &abc.to_uppercase(), &cancel).unwrap());
+        assert!(!sha256_matches(&path, &abc.replace('b', "c"), &cancel).unwrap());
+        assert!(!sha256_matches(&path, "", &cancel).unwrap());
+        assert!(!sha256_matches(&path, "zz", &cancel).unwrap());
+        cancel.store(true, Ordering::Relaxed);
+        assert!(sha256_matches(&path, abc, &cancel).is_err());
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn every_catalog_file_has_a_pinned_sha256() {
+        let ok = |h: &str| h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        for m in CATALOG {
+            assert!(ok(m.sha256) && ok(m.vision_sha256), "{}", m.id);
+        }
+        for m in crate::whisper::WHISPER_CATALOG {
+            assert!(ok(m.sha256), "{}", m.id);
+        }
+        assert!(ok(crate::speaker::SHA256));
     }
 
     #[test]

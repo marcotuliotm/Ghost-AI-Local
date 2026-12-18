@@ -20,6 +20,8 @@ use tract_onnx::prelude::*;
 pub const REPO: &str = "Xenova/wavlm-base-plus-sv";
 pub const FILE: &str = "onnx/model.onnx";
 pub const SIZE: u64 = 402_471_430;
+/// SHA-256 of FILE (Hugging Face's LFS oid), checked after download
+pub const SHA256: &str = "22a38bdd854a11db171357cb997156511697d2f2c621d1262c82ba91b873d08b";
 pub const LABEL: &str = "speaker model";
 
 /// 16 kHz samples per embedding window (4 s)

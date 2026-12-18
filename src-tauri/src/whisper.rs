@@ -35,21 +35,23 @@ pub struct WhisperModel {
     pub file: &'static str,
     pub label: &'static str,
     pub size: u64,
+    /// SHA-256 (Hugging Face's LFS oid), checked after download
+    pub sha256: &'static str,
     /// `.en` models: English only, no language token
     pub english_only: bool,
 }
 
-const fn m(id: &'static str, file: &'static str, label: &'static str, size: u64, english_only: bool) -> WhisperModel {
-    WhisperModel { id, file, label, size, english_only }
+const fn m(id: &'static str, file: &'static str, label: &'static str, size: u64, sha256: &'static str, english_only: bool) -> WhisperModel {
+    WhisperModel { id, file, label, size, sha256, english_only }
 }
 
 pub const WHISPER_CATALOG: &[WhisperModel] = &[
-    m("onnx-community/whisper-tiny", "ggml-tiny.bin", "Tiny (multilingual)", 77_691_713, false),
-    m("onnx-community/whisper-tiny.en", "ggml-tiny.en.bin", "Tiny (English)", 77_704_715, true),
-    m("onnx-community/whisper-base", "ggml-base.bin", "Base (multilingual)", 147_951_465, false),
-    m("onnx-community/whisper-base.en", "ggml-base.en.bin", "Base (English)", 147_964_211, true),
-    m("onnx-community/whisper-small", "ggml-small.bin", "Small (multilingual)", 487_601_967, false),
-    m("onnx-community/whisper-small.en", "ggml-small.en.bin", "Small (English)", 487_614_201, true),
+    m("onnx-community/whisper-tiny", "ggml-tiny.bin", "Tiny (multilingual)", 77_691_713, "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21", false),
+    m("onnx-community/whisper-tiny.en", "ggml-tiny.en.bin", "Tiny (English)", 77_704_715, "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f", true),
+    m("onnx-community/whisper-base", "ggml-base.bin", "Base (multilingual)", 147_951_465, "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe", false),
+    m("onnx-community/whisper-base.en", "ggml-base.en.bin", "Base (English)", 147_964_211, "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002", true),
+    m("onnx-community/whisper-small", "ggml-small.bin", "Small (multilingual)", 487_601_967, "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b", false),
+    m("onnx-community/whisper-small.en", "ggml-small.en.bin", "Small (English)", 487_614_201, "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d", true),
 ];
 
 /// By the UI's id or by file name
