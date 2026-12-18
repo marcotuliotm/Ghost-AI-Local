@@ -327,7 +327,7 @@ The timer is an effect on `[enabled, recording, interval]`, so it stops during a
 
 ### Network policy (zero data leaving the machine)
 The app reaches the internet for one thing only: **model downloads the user asked for** (built-in Gemma, Whisper, speaker model), from huggingface.co. Enforced in Rust, not only in the UI:
-- `models.rs` `download_file`: HTTPS only, and every redirect must stay on `huggingface.co` / `*.huggingface.co` / `*.hf.co` (`is_download_host`); no Referer.
+- `models.rs` `download_file`: HTTPS only, and every redirect must stay on `huggingface.co` / `*.huggingface.co` / `*.hf.co` (`is_download_host`); no Referer. Every catalog file (Gemma + vision projector, Whisper, speaker model) has a pinned SHA-256 (Hugging Face's LFS oid); `download_file` deletes the file instead of renaming it into place when the hash differs. A new catalog entry needs its `sha256` (from `https://huggingface.co/api/models/<repo>/tree/main`, field `lfs.oid`).
 - `whisper_load` / `speaker_load` never download unless called with `allowDownload: true`, which only a Download/Retry click passes. Nothing downloads at startup or on a settings change.
 - No other HTTP client: `models.rs` is the only Rust file that may open a connection (checked by `networkPolicy.test.ts`).
 - A navigation guard plugin (`main.rs` `navigation_guard`, `navigation::is_app_page`) keeps the windows on the app's own pages.

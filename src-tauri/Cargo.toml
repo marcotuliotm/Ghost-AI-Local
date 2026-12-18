@@ -74,6 +74,8 @@ aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 sha1 = "0.10"
+# Integrity of downloaded models (pinned SHA-256 per catalog file, models.rs)
+sha2 = "0.10"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Apple Silicon GPU

@@ -43,7 +43,7 @@ fn whisper_model(name: &str) -> Result<PathBuf, String> {
     let entry = catalog_entry(name).ok_or(format!("{name}: not a file or a known Whisper model"))?;
     let dir = whisper::models_dir(&app_data());
     eprintln!("Whisper model {} → {}", entry.file, dir.display());
-    download_file(&whisper::url(entry), entry.file, entry.size, &dir, &AtomicBool::new(false), |d, t| {
+    download_file(&whisper::url(entry), entry.file, entry.size, entry.sha256, &dir, &AtomicBool::new(false), |d, t| {
         eprint!("\r  {:.0}%", d as f64 * 100.0 / t as f64)
     })
     .inspect(|_| eprintln!())
