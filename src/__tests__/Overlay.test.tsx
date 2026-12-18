@@ -328,7 +328,7 @@ describe('Overlay', () => {
       render(<Overlay {...defaultProps} isStreaming={true} stopGeneration={stopGeneration} queuedCount={1} />)
       fireEvent.click(screen.getByTitle('Stop generating (Esc)'))
       expect(stopGeneration).toHaveBeenCalled()
-      expect(screen.getByPlaceholderText('Generating response... (1 queued)')).toBeInTheDocument()
+      expect(screen.getByPlaceholderText('Generating response... type to queue the next one (1 queued)')).toBeInTheDocument()
     })
   })
 

@@ -23,7 +23,7 @@ describe('ChatInput', () => {
 
     it('should show streaming placeholder when streaming', () => {
       render(<ChatInput {...defaultProps} isStreaming={true} />)
-      expect(screen.getByPlaceholderText('Generating response...')).toBeInTheDocument()
+      expect(screen.getByPlaceholderText('Generating response... type to queue the next one')).toBeInTheDocument()
     })
 
     it('should disable input when not connected', () => {
@@ -32,10 +32,9 @@ describe('ChatInput', () => {
       expect(input).toBeDisabled()
     })
 
-    it('should disable input when streaming', () => {
+    it('should keep the input usable while streaming', () => {
       render(<ChatInput {...defaultProps} isStreaming={true} />)
-      const input = screen.getByPlaceholderText('Generating response...')
-      expect(input).toBeDisabled()
+      expect(screen.getByPlaceholderText('Generating response... type to queue the next one')).toBeEnabled()
     })
 
     it('should disable submit button when input is empty', () => {
@@ -88,16 +87,31 @@ describe('ChatInput', () => {
       expect(onSend).not.toHaveBeenCalled()
     })
 
-    it('should not send when streaming', async () => {
+    it('should queue a message typed while streaming', async () => {
       const onSend = vi.fn()
-      render(<ChatInput {...defaultProps} onSend={onSend} isStreaming={true} />)
+      render(<ChatInput {...defaultProps} onSend={onSend} onStop={vi.fn()} isStreaming={true} />)
 
-      const input = screen.getByPlaceholderText('Generating response...')
-      // Input is disabled, so we set value directly
-      fireEvent.change(input, { target: { value: 'hello' } })
+      const input = screen.getByPlaceholderText('Generating response... type to queue the next one') as HTMLInputElement
+      // Only Stop shows until there is something to queue
+      expect(screen.queryByLabelText('Queue message')).toBeNull()
+      await userEvent.type(input, 'next question')
+      fireEvent.click(screen.getByLabelText('Queue message'))
+
+      expect(onSend).toHaveBeenCalledWith('next question')
+      expect(input.value).toBe('')
+    })
+
+    it('should not send when the queue is full', async () => {
+      const onSend = vi.fn()
+      render(<ChatInput {...defaultProps} onSend={onSend} onStop={vi.fn()} queuedCount={3} isStreaming={true} />)
+
+      const input = screen.getByPlaceholderText('Generating response... (3 queued, queue full)') as HTMLInputElement
+      await userEvent.type(input, 'hello')
       fireEvent.submit(input.closest('form')!)
 
       expect(onSend).not.toHaveBeenCalled()
+      expect(input.value).toBe('hello')
+      expect(screen.getByTitle('Queue full')).toBeDisabled()
     })
 
     it('should not send when disconnected', async () => {
@@ -151,7 +165,21 @@ describe('ChatInput', () => {
 
     it('should show how many requests are queued', () => {
       render(<ChatInput onSend={vi.fn()} onStop={vi.fn()} queuedCount={2} isStreaming={true} isConnected={true} />)
-      expect(screen.getByPlaceholderText('Generating response... (2 queued)')).toBeInTheDocument()
+      expect(screen.getByPlaceholderText('Generating response... type to queue the next one (2 queued)')).toBeInTheDocument()
+    })
+
+    it('should clear a draft with the first Esc without stopping the reply', async () => {
+      const onStop = vi.fn()
+      render(<ChatInput onSend={vi.fn()} onStop={onStop} isStreaming={true} isConnected={true} />)
+      const input = screen.getByPlaceholderText('Generating response... type to queue the next one') as HTMLInputElement
+      await userEvent.type(input, 'draft')
+
+      fireEvent.keyDown(input, { key: 'Escape' })
+      expect(input.value).toBe('')
+      expect(onStop).not.toHaveBeenCalled()
+
+      fireEvent.keyDown(input, { key: 'Escape' })
+      expect(onStop).toHaveBeenCalledTimes(1)
     })
   })
 })

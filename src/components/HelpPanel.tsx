@@ -267,12 +267,12 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
             <ButtonRow
               icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-ghost-error/80 text-white">■</span>}
               label="Stop"
-              description="Replaces Send while a reply is generating. Stops it and keeps what was written so far (Esc does the same)"
+              description="Shows while a reply is generating. Stops it and keeps what was written so far (Esc does the same; with text in the input, the first Esc only clears it)"
             />
             <ButtonRow
               icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-ghost-fill-strong text-ghost-text-muted">Queue</span>}
               label="Queued requests"
-              description="Screenshots, Notes, Summarize and quick actions requested while a reply is generating wait their turn (up to 3) instead of being dropped"
+              description="You can keep typing while a reply is generating: Enter queues the question. Questions, screenshots, Notes, Summarize and quick actions requested meanwhile wait their turn (up to 3) instead of being dropped"
             />
             <ButtonRow
               icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-ghost-fill-strong text-ghost-text-muted">Reasoning</span>}
