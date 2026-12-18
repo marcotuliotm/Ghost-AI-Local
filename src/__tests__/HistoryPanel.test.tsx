@@ -1,7 +1,8 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { HistoryPanel } from '../components/HistoryPanel'
 import { makeSettings } from './fixtures'
+import { CONFIRM_TIMEOUT_MS } from '../hooks/useConfirmClick'
 import type { Session, SessionSummary } from '../lib/sessions'
 
 const ID = '0b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2b'
@@ -66,6 +67,8 @@ describe('HistoryPanel', () => {
     expect(payload.content).toContain('## Transcript')
 
     fireEvent.click(screen.getByText('Delete'))
+    expect(window.ghostAPI.sessionsDelete).not.toHaveBeenCalled() // a stray click deletes nothing
+    fireEvent.click(screen.getByText('Click again to delete'))
     await waitFor(() => expect(window.ghostAPI.sessionsDelete).toHaveBeenCalledWith(ID))
     expect(await screen.findByText('No saved sessions.')).toBeInTheDocument()
   })
@@ -77,6 +80,28 @@ describe('HistoryPanel', () => {
     expect(window.ghostAPI.sessionsDeleteAll).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText('Click again to delete all'))
     await waitFor(() => expect(window.ghostAPI.sessionsDeleteAll).toHaveBeenCalled())
+  })
+
+  it('should disarm a session Delete when it loses focus or after a few seconds', async () => {
+    window.ghostAPI.sessionsSearch = vi.fn().mockResolvedValue({ sessions: [summary()] })
+    window.ghostAPI.sessionsGet = vi.fn().mockResolvedValue({ session })
+    setup()
+    fireEvent.click(await screen.findByText('Budget call'))
+    fireEvent.click(await screen.findByText('Delete'))
+    fireEvent.blur(screen.getByText('Click again to delete'))
+    expect(screen.getByText('Delete')).toBeInTheDocument()
+
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(screen.getByText('Delete'))
+      expect(screen.getByText('Click again to delete')).toBeInTheDocument()
+      act(() => { vi.advanceTimersByTime(CONFIRM_TIMEOUT_MS) })
+      expect(screen.getByText('Delete')).toBeInTheDocument()
+      fireEvent.click(screen.getByText('Delete')) // arms again, doesn't delete
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(window.ghostAPI.sessionsDelete).not.toHaveBeenCalled()
   })
 })
 

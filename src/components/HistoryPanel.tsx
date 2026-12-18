@@ -5,6 +5,7 @@ import type { Session, SessionSummary } from '../lib/sessions'
 import { notesDocument } from '../lib/notes'
 import { fileStamp } from '../lib/filename'
 import { SESSION_SAVE_DELAY_MS } from '../hooks/useSessionHistory'
+import { useConfirmClick } from '../hooks/useConfirmClick'
 
 interface HistoryPanelProps {
   settings: Settings
@@ -45,7 +46,8 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [loaded, setLoaded] = useState(false)
   const [open, setOpen] = useState<Session | null>(null)
-  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false)
+  // Deleting one session or all of them can't be undone: second click confirms
+  const { isArmed, confirm, cancel } = useConfirmClick()
   const [encrypted, setEncrypted] = useState<boolean | null>(null)
   // Tauri: sessions the Electron version saved, waiting to be imported
   const legacy = window.ghostAPI.sessionsLegacy
@@ -92,15 +94,10 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
     await refresh(query)
   }
 
-  const deleteAll = async () => {
-    if (!confirmDeleteAll) {
-      setConfirmDeleteAll(true)
-      return
-    }
-    setConfirmDeleteAll(false)
+  const deleteAll = () => confirm('all', async () => {
     await window.ghostAPI.sessionsDeleteAll()
     await refresh(query)
-  }
+  })
 
   const importLegacy = async () => {
     if (!legacy) return
@@ -155,7 +152,7 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
       <div className="w-full h-full flex flex-col glass overflow-hidden animate-fade-in" data-testid="history-session">
         <div className="toolbar">
           <div className="flex items-center gap-2 min-w-0">
-            <BackButton onClick={() => setOpen(null)} title="Back to history" />
+            <BackButton onClick={() => { cancel(); setOpen(null) }} title="Back to history" />
             <span className="text-body font-semibold text-ghost-text truncate" title={open.title}>{open.title}</span>
           </div>
           <div className="flex items-center gap-1 no-drag flex-shrink-0">
@@ -166,10 +163,12 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
               Export .md
             </button>
             <button
-              onClick={() => deleteSession(open.id)}
-              className="px-2 py-0.5 rounded-full text-callout bg-ghost-fill text-ghost-error hover:bg-ghost-fill-strong transition-colors"
+              onClick={() => confirm(`session:${open.id}`, () => deleteSession(open.id))}
+              onBlur={cancel}
+              title="Delete this session from history (can't be undone)"
+              className={`px-2 py-0.5 rounded-full text-callout transition-colors ${isArmed(`session:${open.id}`) ? 'bg-ghost-error/15 text-ghost-error ring-1 ring-ghost-error' : 'bg-ghost-fill text-ghost-error hover:bg-ghost-fill-strong'}`}
             >
-              Delete
+              {isArmed(`session:${open.id}`) ? 'Click again to delete' : 'Delete'}
             </button>
           </div>
         </div>
@@ -279,10 +278,10 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
           <div className="border-t border-ghost-border pt-3 flex items-center gap-2">
             <button
               onClick={deleteAll}
-              onBlur={() => setConfirmDeleteAll(false)}
-              className="px-2 py-0.5 rounded-full text-callout bg-ghost-fill text-ghost-error hover:bg-ghost-fill-strong transition-colors"
+              onBlur={cancel}
+              className={`px-2 py-0.5 rounded-full text-callout transition-colors ${isArmed('all') ? 'bg-ghost-error/15 text-ghost-error ring-1 ring-ghost-error' : 'bg-ghost-fill text-ghost-error hover:bg-ghost-fill-strong'}`}
             >
-              {confirmDeleteAll ? 'Click again to delete all' : 'Delete all sessions'}
+              {isArmed('all') ? 'Click again to delete all' : 'Delete all sessions'}
             </button>
             <span className="text-subhead text-ghost-text-muted opacity-70">Encrypted on this machine, never uploaded.</span>
           </div>
