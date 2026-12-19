@@ -411,7 +411,7 @@ Defaults (all configurable in Settings > Shortcuts; see "Configurable global sho
 
 ## Testing
 
-The project has a Vitest test suite (`npm test`). Currently **510 tests** across 40 test files under `src/__tests__/`.
+The project has a Vitest test suite (`npm test`). Currently **517 tests** across 41 test files under `src/__tests__/`.
 
 ### Running tests
 
@@ -445,3 +445,4 @@ Some Rust tests use real models when env vars point at them (e.g. `GHOST_SPEAKER
 - Session history is opt-in (`saveSessions` default false), stays in `<app data>/sessions/` encrypted (AES-256-GCM, key in the Keychain), and never stores screenshots; the Electron sessions' Keychain password is read only when the user clicks Import
 - Tauri capabilities (`src-tauri/capabilities/`) grant the UI only the core APIs and the app's own commands; file access goes through those commands (dialogs, app-data files), never a general filesystem API
 - `package.json` has `"private": true` to prevent accidental npm publish
+- GitHub Actions: every workflow declares a read-only top-level `permissions:` (a job that needs more asks for it itself), pins each action to a full commit SHA (`# vX.Y.Z` comment for the release), checks out with `persist-credentials: false` and never uses `pull_request_target`. Checked by `src/__tests__/workflowSecurity.test.ts`; to update an action, take the commit of the new tag (`git ls-remote https://github.com/<owner>/<action> refs/tags/<tag>`)
