@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { DocumentInfo } from '../lib/rag'
+import { useConfirmClick } from '../hooks/useConfirmClick'
 
 interface DocumentsPanelProps {
   onBack: () => void
+}
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
 }
 
 function formatSize(bytes: number): string {
@@ -20,6 +25,8 @@ export function DocumentsPanel({ onBack }: DocumentsPanelProps) {
   const [docs, setDocs] = useState<DocumentInfo[]>([])
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<{ name: string; error: string }[]>([])
+  // Removing drops the document's index: the file has to be picked and read again
+  const { isArmed, confirm, cancel } = useConfirmClick()
 
   const refresh = useCallback(async () => {
     try {
@@ -36,13 +43,26 @@ export function DocumentsPanel({ onBack }: DocumentsPanelProps) {
       const res = await window.ghostAPI.docsAdd()
       setErrors(res.errors ?? [])
       await refresh()
+    } catch (e) {
+      setErrors([{ name: "Couldn't add documents", error: errorText(e) }])
     } finally {
       setBusy(false)
     }
   }
 
-  const toggle = async (doc: DocumentInfo) => setDocs((await window.ghostAPI.docsSetEnabled(doc.id, !doc.enabled)).docs)
-  const remove = async (doc: DocumentInfo) => setDocs((await window.ghostAPI.docsRemove(doc.id)).docs)
+  // A failed toggle or removal used to do nothing visible: say so and keep the list as it is
+  const run = async (doc: DocumentInfo, verb: string, call: () => Promise<{ docs: DocumentInfo[] }>) => {
+    setErrors([])
+    try {
+      setDocs((await call()).docs)
+    } catch (e) {
+      setErrors([{ name: doc.name, error: `couldn't ${verb}: ${errorText(e)}` }])
+    }
+  }
+  const toggle = (doc: DocumentInfo) =>
+    run(doc, doc.enabled ? 'turn off' : 'turn on', () => window.ghostAPI.docsSetEnabled(doc.id, !doc.enabled))
+  const remove = (doc: DocumentInfo) =>
+    confirm(`doc:${doc.id}`, () => run(doc, 'remove', () => window.ghostAPI.docsRemove(doc.id)))
 
   return (
     <div className="w-full h-full flex flex-col glass overflow-hidden animate-fade-in">
@@ -92,11 +112,14 @@ export function DocumentsPanel({ onBack }: DocumentsPanelProps) {
                 </div>
                 <button
                   onClick={() => remove(doc)}
-                  className="p-1 rounded text-ghost-text-muted hover:text-ghost-error hover:bg-ghost-fill-strong transition-colors"
-                  title={`Remove ${doc.name}`}
-                  aria-label={`Remove ${doc.name}`}
+                  onBlur={cancel}
+                  className={`rounded transition-colors ${isArmed(`doc:${doc.id}`)
+                    ? 'px-2 py-0.5 text-callout bg-ghost-error/15 text-ghost-error ring-1 ring-ghost-error'
+                    : 'p-1 text-ghost-text-muted hover:text-ghost-error hover:bg-ghost-fill-strong'}`}
+                  title={isArmed(`doc:${doc.id}`) ? `Click again to remove ${doc.name}` : `Remove ${doc.name}`}
+                  aria-label={isArmed(`doc:${doc.id}`) ? `Click again to remove ${doc.name}` : `Remove ${doc.name}`}
                 >
-                  ×
+                  {isArmed(`doc:${doc.id}`) ? 'Click again to remove' : '×'}
                 </button>
               </li>
             ))}
