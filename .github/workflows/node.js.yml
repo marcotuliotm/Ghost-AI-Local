@@ -9,6 +9,12 @@ on:
   pull_request:
     branches: [ "main" ]
 
+# Least privilege: the build only reads the repository. Without this, the
+# GITHUB_TOKEN gets the repository's default permissions, which can include
+# write access, and any npm dependency run by `npm ci` / the build could use it.
+permissions:
+  contents: read
+
 jobs:
   build:
 
@@ -21,12 +27,13 @@ jobs:
         # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
 
     steps:
-    - uses: actions/checkout@v4
+    # Actions pinned to a full commit SHA (a moved tag can't swap the code); comment = release
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       with:
         # Don't leave the GitHub token in the local git config after checkout
         persist-credentials: false
     - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
       with:
         node-version: ${{ matrix.node-version }}
         cache: 'npm'
