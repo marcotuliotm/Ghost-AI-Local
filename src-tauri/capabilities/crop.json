@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "crop",
+  "description": "The screenshot crop overlay: only reads its screenshot and returns the selection",
+  "windows": [
+    "crop"
+  ],
+  "permissions": [
+    "allow-crop-preview",
+    "allow-crop-finish"
+  ]
+}
