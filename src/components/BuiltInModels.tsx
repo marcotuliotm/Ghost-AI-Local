@@ -102,7 +102,7 @@ export function BuiltInModels({ selectedModel, onUse, onChange, compact }: Built
         </div>
       ))}
       {!compact && (
-        <p className="text-subhead text-ghost-text-muted opacity-60">
+        <p className="text-subhead text-ghost-text-tertiary">
           Runs with llama.cpp on this Mac — nothing leaves it. Models download once from huggingface.co (a canceled download resumes).{' '}
           {imageSupport
             ? 'Image support (to read screenshots) downloads with each model.'

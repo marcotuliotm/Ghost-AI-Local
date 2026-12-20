@@ -469,7 +469,7 @@ export function Overlay({
               <p className="text-body text-ghost-text-muted mb-1">
                 Ghost AI - Local Anonymous Assistant
               </p>
-              <p className="text-callout text-ghost-text-muted opacity-60 mb-3">
+              <p className="text-callout text-ghost-text-tertiary mb-3">
                 Everything runs on this machine. No data leaves it.
               </p>
               {!isConnected && (
@@ -481,7 +481,7 @@ export function Overlay({
                   )}
                 </div>
               )}
-              <div className="mt-3 space-y-1.5 text-subhead text-ghost-text-muted opacity-50 w-full max-w-[220px]">
+              <div className="mt-3 space-y-1.5 text-subhead text-ghost-text-tertiary w-full max-w-[220px]">
                 <div className="flex justify-between">
                   <span>Show/Hide overlay</span>
                   <kbd className="bg-ghost-fill-strong px-1 py-0.5 rounded font-mono text-footnote">{keys('toggleOverlay')}</kbd>

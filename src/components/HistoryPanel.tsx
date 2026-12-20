@@ -252,7 +252,7 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
         />
 
         {loaded && sessions.length === 0 ? (
-          <p className="text-callout text-ghost-text-muted opacity-70 italic">
+          <p className="text-callout text-ghost-text-tertiary italic">
             {query ? 'No sessions match.' : 'No saved sessions.'}
           </p>
         ) : (
@@ -283,7 +283,7 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
             >
               {isArmed('all') ? 'Click again to delete all' : 'Delete all sessions'}
             </button>
-            <span className="text-subhead text-ghost-text-muted opacity-70">Encrypted on this machine, never uploaded.</span>
+            <span className="text-subhead text-ghost-text-tertiary">Encrypted on this machine, never uploaded.</span>
           </div>
         )}
       </div>

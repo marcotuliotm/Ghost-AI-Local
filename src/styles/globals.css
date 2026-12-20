@@ -11,6 +11,7 @@
   --accent: 0 122 255;        /* system blue (light) #007AFF */
   --label: 0 0 0;             /* primary label */
   --label-secondary: 72 72 74; /* darker, solid secondary text for light mode */
+  --label-tertiary: 102 102 106; /* hints/notes: lighter than secondary but still ≥4.5:1 (WCAG AA) on the glass */
   --separator: 0 0 0;         /* used at low opacity for hairlines */
   --surface: 0 0 0;           /* control fills tint (dark-on-light in light mode) */
   --tint: 255 255 255;        /* window glass tint (macOS 27: more tinted, more legible) */
@@ -23,6 +24,7 @@
     --accent: 10 132 255;     /* system blue (dark) #0A84FF */
     --label: 255 255 255;
     --label-secondary: 174 174 178;
+    --label-tertiary: 150 150 155;
     --separator: 255 255 255;
     --surface: 255 255 255;   /* light-on-dark fills in dark mode */
     --tint: 28 28 30;
