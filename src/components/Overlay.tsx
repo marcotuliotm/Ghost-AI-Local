@@ -230,15 +230,25 @@ export function Overlay({
     })
   }, [isConnected, settings, activePreset.name])
 
+  const statusLabel = isConnected
+    ? `Ghost AI: ${modelDisplayName(settings.selectedModel)} ready`
+    : 'Ghost AI: no model loaded'
+
   return (
     <div className="w-full h-full flex flex-col glass overflow-hidden animate-fade-in">
       {/* Toolbar (macOS 27 style) — left padding clears the native traffic lights */}
       <div className="toolbar">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className={`w-2 h-2 rounded-full flex-shrink-0 ${isConnected ? 'bg-ghost-success' : 'bg-ghost-error'} animate-pulse-dot`} />
-          {/* Window title with the model as subtitle, as in macOS toolbars */}
-          <div className="flex flex-col min-w-0 leading-tight">
-            <span className="text-body font-semibold text-ghost-text">Ghost AI</span>
+        <div className="toolbar-lead flex items-center gap-2">
+          <div
+            className={`w-2 h-2 rounded-full flex-shrink-0 ${isConnected ? 'bg-ghost-success' : 'bg-ghost-error'} animate-pulse-dot`}
+            role="img"
+            aria-label={statusLabel}
+            title={statusLabel}
+          />
+          {/* Window title with the model as subtitle, as in macOS toolbars.
+              Hidden when the window is too narrow (the dot's tooltip keeps it) */}
+          <div className="toolbar-title flex flex-col min-w-0 leading-tight">
+            <span className="text-body font-semibold text-ghost-text whitespace-nowrap">Ghost AI</span>
             {isConnected && (
               <span className="text-footnote text-ghost-text-muted truncate" title={settings.selectedModel}>
                 {modelDisplayName(settings.selectedModel)}

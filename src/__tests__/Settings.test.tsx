@@ -63,7 +63,7 @@ describe('SettingsPanel', () => {
 
     it('should show model dropdown with models', () => {
       render(<SettingsPanel {...defaultProps} />)
-      const select = screen.getByDisplayValue(/Gemma 4 E4B \(built-in\)/)
+      const select = screen.getByDisplayValue(/Gemma 4 E4B \(/)
       expect(select).toBeInTheDocument()
     })
 

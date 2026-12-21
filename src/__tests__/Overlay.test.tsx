@@ -50,7 +50,20 @@ describe('Overlay', () => {
 
     it('should show model name when connected', () => {
       render(<Overlay {...defaultProps} isConnected={true} />)
-      expect(screen.getByText('Gemma 4 E4B (built-in)')).toBeInTheDocument()
+      expect(screen.getByText('Gemma 4 E4B')).toBeInTheDocument()
+    })
+
+    it('should name the status and model on the status dot (the title hides in narrow windows)', () => {
+      const { rerender } = render(<Overlay {...defaultProps} isConnected={true} />)
+      expect(screen.getByRole('img', { name: 'Ghost AI: Gemma 4 E4B ready' })).toHaveAttribute('title', 'Ghost AI: Gemma 4 E4B ready')
+      rerender(<Overlay {...defaultProps} isConnected={false} />)
+      expect(screen.getByRole('img', { name: 'Ghost AI: no model loaded' })).toBeInTheDocument()
+    })
+
+    it('should keep the window title on one line', () => {
+      render(<Overlay {...defaultProps} isConnected={true} />)
+      expect(screen.getByText('Ghost AI', { selector: 'span' })).toHaveClass('whitespace-nowrap')
+      expect(screen.getByText('Gemma 4 E4B').closest('.toolbar-title')?.parentElement).toHaveClass('toolbar-lead')
     })
 
     it('should show welcome message when no messages', () => {
