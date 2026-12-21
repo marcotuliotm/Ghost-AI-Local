@@ -90,7 +90,7 @@ export function DocumentsPanel({ onBack }: DocumentsPanelProps) {
         </p>
 
         {docs.length === 0 ? (
-          <p className="text-callout text-ghost-text-muted opacity-70 italic">No documents yet.</p>
+          <p className="text-callout text-ghost-text-tertiary italic">No documents yet.</p>
         ) : (
           <ul className="space-y-1.5">
             {docs.map(doc => (

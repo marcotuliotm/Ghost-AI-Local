@@ -537,7 +537,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
         )}
 
         {status === 'idle' && whisperReady && (
-          <span className="text-subhead text-ghost-text-muted opacity-50 truncate">
+          <span className="text-subhead text-ghost-text-tertiary truncate">
             {sourceIcons[audioSource]}
           </span>
         )}
@@ -641,7 +641,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
                 ))}
               </div>
             ) : (
-              <p className="text-callout text-ghost-text-muted/40 italic">
+              <p className="text-callout text-ghost-text-tertiary italic">
                 Transcription will appear here...
               </p>
             )}

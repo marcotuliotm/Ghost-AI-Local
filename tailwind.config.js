@@ -16,6 +16,9 @@ module.exports = {
           'accent-hover': 'rgb(var(--accent) / 0.85)',
           text: 'rgb(var(--label) / <alpha-value>)',
           'text-muted': 'rgb(var(--label-secondary) / <alpha-value>)',
+          // Hints and footnotes: use this instead of text-muted + opacity-*,
+          // which drops the text below WCAG AA contrast (see textContrast.test.ts)
+          'text-tertiary': 'rgb(var(--label-tertiary) / <alpha-value>)',
           border: 'rgb(var(--separator) / 0.12)',
           'border-hover': 'rgb(var(--separator) / 0.22)',
           // Control fills (replace the old hardcoded white/x utilities)

@@ -341,7 +341,7 @@ function ButtonRow({ icon, label, description }: { icon: React.ReactNode; label:
       <div className="flex-shrink-0 mt-0.5">{icon}</div>
       <div>
         <span className="text-ghost-text font-medium">{label}</span>
-        <p className="text-ghost-text-muted opacity-70 leading-relaxed">{description}</p>
+        <p className="text-ghost-text-tertiary leading-relaxed">{description}</p>
       </div>
     </div>
   )

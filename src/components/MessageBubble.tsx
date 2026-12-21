@@ -59,7 +59,7 @@ export function MessageBubble({ message, onSaveNotes }: MessageBubbleProps) {
           }`}>
             {isUser ? 'You' : 'Ghost'}
           </span>
-          <span className="text-footnote text-ghost-text-muted opacity-40">
+          <span className="text-footnote text-ghost-text-tertiary">
             {formatTime(message.timestamp)}
           </span>
           {message.isStreaming && (
