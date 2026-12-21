@@ -39,12 +39,28 @@ fn b64() -> base64::engine::GeneralPurpose {
     base64::engine::general_purpose::STANDARD
 }
 
+/// Stands in for the key store when testing on other systems (debug builds only)
+const TEST_KEY_VAR: &str = "GHOST_TEST_SESSION_KEY";
+
+/// The key named by `GHOST_TEST_SESSION_KEY` (base64, 32 bytes): `None` when
+/// it doesn't apply, `Some(None)` when it is set but isn't a valid key. A
+/// release build always ignores it, so nobody who can set the app's
+/// environment (e.g. `launchctl setenv`) can swap the Keychain key for one
+/// they know and read every session saved from then on.
+fn test_key(debug_build: bool, value: Option<std::ffi::OsString>) -> Option<Option<[u8; 32]>> {
+    if !debug_build {
+        return None;
+    }
+    let value = value?;
+    Some(b64().decode(value.to_string_lossy().trim().as_bytes()).ok().and_then(|k| k.try_into().ok()))
+}
+
 /// The key from the system key store, created there on first use. `None`
-/// when there is no key store (then nothing is saved). For tests on other
-/// systems, `GHOST_TEST_SESSION_KEY` (base64, 32 bytes) stands in for it.
+/// when there is no key store (then nothing is saved). In debug builds on
+/// other systems, `GHOST_TEST_SESSION_KEY` stands in for it (`test_key`).
 pub fn system_key() -> Option<[u8; 32]> {
-    if let Some(k) = std::env::var_os("GHOST_TEST_SESSION_KEY") {
-        return b64().decode(k.to_string_lossy().as_bytes()).ok()?.try_into().ok();
+    if let Some(key) = test_key(cfg!(debug_assertions), std::env::var_os(TEST_KEY_VAR)) {
+        return key;
     }
     #[cfg(target_os = "macos")]
     {
@@ -210,6 +226,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ghost-vault-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir.join("sessions")
+    }
+
+    #[test]
+    fn test_key_is_ignored_by_release_builds() {
+        let known = Some(b64().encode([9u8; 32]).into());
+        assert_eq!(test_key(false, known.clone()), None);
+        assert_eq!(test_key(false, Some("not a key".into())), None);
+        assert_eq!(test_key(true, known), Some(Some([9; 32])));
+        assert_eq!(test_key(true, Some("not a key".into())), Some(None));
+        assert_eq!(test_key(true, Some(b64().encode([1u8; 16]).into())), Some(None));
+        assert_eq!(test_key(true, None), None);
     }
 
     #[test]
