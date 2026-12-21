@@ -209,6 +209,18 @@ html, body, #root {
 }
 
 /* Toolbar controls: icon buttons grouped in glass capsules */
+/* Title area: takes the room the buttons leave. Below ~80px "Ghost AI"
+   would wrap onto two lines and squeeze the model name to one letter, so the
+   title hides and only the status dot (with its tooltip) stays. */
+.toolbar-lead {
+  container-type: inline-size;
+  flex: 1 1 0%;
+  min-width: 0;
+}
+@container (max-width: 80px) {
+  .toolbar-title { display: none; }
+}
+
 .tool-group {
   -webkit-app-region: no-drag;
   display: inline-flex;
