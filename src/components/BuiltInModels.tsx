@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useConfirmClick } from '../hooks/useConfirmClick'
 import { useLlamaCpp } from '../hooks/useLlamaCpp'
 import {
   catalogModelForFile,
@@ -27,8 +27,9 @@ const BUTTON_CLASS = 'px-2 py-0.5 rounded-full text-callout bg-ghost-fill text-g
  */
 export function BuiltInModels({ selectedModel, onUse, onChange, compact }: BuiltInModelsProps) {
   const { installed, downloads, errors, imageSupport, download, cancel, remove } = useLlamaCpp(onChange)
-  // Delete asks for a second click
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  // Delete asks for a second click, and disarms on its own (timeout, focus leaves, another
+  // Delete armed): a stray click later must not throw away a multi-GB download
+  const { isArmed, confirm, cancel: disarm } = useConfirmClick()
 
   const installedByFile = new Map(installed.map(m => [m.fileName, m]))
   // GGUFs copied into the folder by hand are listed too
@@ -37,31 +38,35 @@ export function BuiltInModels({ selectedModel, onUse, onChange, compact }: Built
   const renderInstalled = (file: LlamaCppInstalledModel, model?: LlamaCppCatalogModel) => {
     const name = llamaCppModelName(file.fileName)
     const active = name === selectedModel
+    const armed = isArmed(file.fileName)
     return (
-      <div className="flex items-center gap-1">
-        <span className="text-subhead text-ghost-text-muted">Downloaded · {formatBytes(file.size)}</span>
-        <span className="ml-auto" />
-        {model && file.vision === false && (
-          <button onClick={() => download(model.id)} className={BUTTON_CLASS} title="Lets this model read screenshots">
-            Add image support{model.visionSizeBytes ? ` · ${formatBytes(model.visionSizeBytes)}` : ''}
+      <>
+        <div className="flex items-center gap-1">
+          <span className="text-subhead text-ghost-text-muted">Downloaded · {formatBytes(file.size)}</span>
+          <span className="ml-auto" />
+          {model && file.vision === false && (
+            <button onClick={() => download(model.id)} className={BUTTON_CLASS} title="Lets this model read screenshots">
+              Add image support{model.visionSizeBytes ? ` · ${formatBytes(model.visionSizeBytes)}` : ''}
+            </button>
+          )}
+          {active ? (
+            <span className="text-callout text-ghost-accent">In use</span>
+          ) : (
+            <button onClick={() => onUse(name)} className={BUTTON_CLASS}>Use</button>
+          )}
+          <button
+            onClick={() => confirm(file.fileName, () => remove(file.fileName))}
+            onBlur={disarm}
+            className={armed
+              ? 'px-2 py-0.5 rounded-full text-callout bg-ghost-error/15 text-ghost-error ring-1 ring-ghost-error transition-colors'
+              : BUTTON_CLASS}
+            title={armed ? `Frees ${formatBytes(file.size)}; downloading it again takes a while` : undefined}
+          >
+            {armed ? 'Click again to delete' : 'Delete'}
           </button>
-        )}
-        {active ? (
-          <span className="text-callout text-ghost-accent">In use</span>
-        ) : (
-          <button onClick={() => onUse(name)} className={BUTTON_CLASS}>Use</button>
-        )}
-        <button
-          onClick={() => {
-            if (confirmDelete !== file.fileName) return setConfirmDelete(file.fileName)
-            setConfirmDelete(null)
-            remove(file.fileName)
-          }}
-          className={BUTTON_CLASS}
-        >
-          {confirmDelete === file.fileName ? 'Confirm delete' : 'Delete'}
-        </button>
-      </div>
+        </div>
+        {errors[file.fileName] && <p className="text-callout text-ghost-error" role="alert">{errors[file.fileName]}</p>}
+      </>
     )
   }
 
