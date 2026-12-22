@@ -952,7 +952,10 @@ fn window_action(app: AppHandle, window: WebviewWindow, action: WindowAction) {
             Ok(())
         }
         WindowAction::IgnoreMouse { value } => window.set_ignore_cursor_events(value),
-        WindowAction::ContentProtection { value } => window.set_content_protected(value),
+        WindowAction::ContentProtection { value } => {
+            desktop::set_hidden_from_capture(&app, value);
+            Ok(())
+        }
         WindowAction::Move { x, y } => window.set_position(tauri::LogicalPosition::new(x, y)),
         WindowAction::Resize { width, height } => window.set_size(tauri::LogicalSize::new(width, height)),
     };
