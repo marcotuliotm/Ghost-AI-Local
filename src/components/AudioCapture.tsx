@@ -20,7 +20,8 @@ import { fileStamp, suggestFilename } from '../lib/filename'
 
 interface AudioCaptureProps {
   // Return false to signal the text was not consumed (Auto mode will retry it).
-  onTranscription: (text: string) => boolean | void
+  // `manual`: the user clicked Suggest reply (not Auto or Questions).
+  onTranscription: (text: string, manual?: boolean) => boolean | void
   // The parent sends the transcript itself as context
   onSummarize: () => void
   onSummarizePT: () => void
@@ -240,7 +241,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   // Manual Suggest reply answers the most recent part of the conversation
   const handleSendTranscript = useCallback(() => {
     if (!transcriptText.trim()) return
-    onTranscription(transcriptTail(transcriptText, SUGGEST_REPLY_TAIL_TOKENS))
+    onTranscription(transcriptTail(transcriptText, SUGGEST_REPLY_TAIL_TOKENS), true)
   }, [transcriptText, onTranscription])
 
   const handleSummarizeTranscript = useCallback(() => {
