@@ -824,14 +824,22 @@ async fn sessions_markdown(app: AppHandle, id: String) -> Option<String> {
 
 #[tauri::command]
 async fn sessions_delete(app: AppHandle, id: String) -> Value {
-    let _ = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().sessions().delete(&id)).await;
-    json!({ "success": true })
+    let deleted = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().sessions().delete(&id)).await;
+    delete_outcome(deleted.unwrap_or_else(|e| Err(e.to_string())))
+}
+
+/// `success` only when nothing was left on disk
+fn delete_outcome(result: Result<(), String>) -> Value {
+    match result {
+        Ok(()) => json!({ "success": true }),
+        Err(e) => json!({ "success": false, "error": e }),
+    }
 }
 
 #[tauri::command]
 async fn sessions_delete_all(app: AppHandle) -> Value {
-    let _ = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().sessions().delete_all()).await;
-    json!({ "success": true })
+    let deleted = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().sessions().delete_all()).await;
+    delete_outcome(deleted.unwrap_or_else(|e| Err(e.to_string())))
 }
 
 // --- documents (files read in docs.rs; chunks, index and keyword search in documents.rs) ---
@@ -864,9 +872,11 @@ async fn docs_list(app: AppHandle) -> Value {
 }
 
 #[tauri::command]
-async fn docs_remove(app: AppHandle, id: String) -> Value {
-    let docs = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().documents.remove(&id)).await.unwrap_or_default();
-    json!({ "docs": docs })
+async fn docs_remove(app: AppHandle, id: String) -> Result<Value, String> {
+    let docs = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().documents.remove(&id))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()))?;
+    Ok(json!({ "docs": docs }))
 }
 
 #[tauri::command]

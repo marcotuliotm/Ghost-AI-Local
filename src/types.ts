@@ -53,8 +53,8 @@ export interface GhostAPI {
   sessionsGet: (id: string) => Promise<{ session: Session | null }>
   // The session as Markdown (Export .md), null if it's gone
   sessionsMarkdown: (id: string) => Promise<string | null>
-  sessionsDelete: (id: string) => Promise<{ success: boolean }>
-  sessionsDeleteAll: () => Promise<{ success: boolean }>
+  sessionsDelete: (id: string) => Promise<{ success: boolean; error?: string }>
+  sessionsDeleteAll: () => Promise<{ success: boolean; error?: string }>
   // Sessions saved by the old Electron version (encrypted with its key)
   sessionsLegacy?: {
     count: () => Promise<number>
