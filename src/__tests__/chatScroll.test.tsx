@@ -87,6 +87,16 @@ describe('chat scroll', () => {
     expect(el.scrollTop).toBe(1100)
   })
 
+  it('lets a slow trackpad scroll leave the end a few pixels at a time', () => {
+    const { el, update, scrollTo } = setup()
+    scrollTo(796)
+    update('abc', 1030)
+    expect(el.scrollTop).toBe(796)
+    scrollTo(792)
+    update('abcd', 1060)
+    expect(el.scrollTop).toBe(792)
+  })
+
   it('does not take content growing under a scroll event for the user scrolling up', () => {
     const { el, update, setHeight } = setup()
     setHeight(1200)

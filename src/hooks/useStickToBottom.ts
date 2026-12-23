@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-// This close to the end counts as being at the end
+// Rounding slack: scrollTop can be fractional
+const AT_END_PX = 1
+// Scrolling down to this close to the end follows again
 const BOTTOM_THRESHOLD_PX = 16
 
 /**
@@ -46,8 +48,11 @@ export function useStickToBottom(version: unknown) {
     if (!el || el.clientHeight === 0) return // hidden (another view is open)
     const movedUp = el.scrollTop < lastTopRef.current
     lastTopRef.current = el.scrollTop
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_THRESHOLD_PX) setFollow(true)
-    else if (movedUp) setFollow(false)
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+    // A slow trackpad scroll goes up a few pixels at a time: any move up that
+    // leaves the end counts, or the next chunk of text would undo it.
+    if (movedUp && distance > AT_END_PX) setFollow(false)
+    else if (distance < BOTTOM_THRESHOLD_PX) setFollow(true)
   }, [setFollow])
 
   useLayoutEffect(followEnd, [version, followEnd])
