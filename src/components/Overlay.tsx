@@ -4,6 +4,7 @@ import { ChatInput } from './ChatInput'
 import { MessageBubble } from './MessageBubble'
 import { AudioCapture } from './AudioCapture'
 import { useTranscriptContext } from '../hooks/useTranscriptContext'
+import { useStickToBottom } from '../hooks/useStickToBottom'
 import { useSessionHistory } from '../hooks/useSessionHistory'
 import type { SendMessageOptions } from '../hooks/useGhostAI'
 import { usageRatio, type ContextUsage } from '../lib/context'
@@ -90,7 +91,6 @@ export function Overlay({
   const [currentTranscript, setCurrentTranscript] = useState('')
   // Speakers in the transcript as displayed (custom names applied): notes owners
   const [transcriptSpeakers, setTranscriptSpeakers] = useState<string[]>([])
-  const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const modelMenuRef = useRef<HTMLDivElement>(null)
   const presetMenuRef = useRef<HTMLDivElement>(null)
@@ -119,10 +119,14 @@ export function Overlay({
   useClickOutside(modelMenuRef, showModelMenu, closeModelMenu)
   useClickOutside(presetMenuRef, showPresetMenu, closePresetMenu)
 
-  // Auto-scroll to bottom
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+  // The chat follows the newest message until the user scrolls up to read
+  // something earlier. Whatever the user asks for goes back to the end;
+  // Auto and Questions replies don't.
+  const { scrollRef, contentRef, following, scrollToBottom, onScroll } = useStickToBottom(messages)
+  const sendFromUser = useCallback<OverlayProps['sendMessage']>((...args) => {
+    scrollToBottom()
+    sendMessage(...args)
+  }, [scrollToBottom, sendMessage])
 
   // Focus input on shortcut
   useEffect(() => {
@@ -136,10 +140,10 @@ export function Overlay({
   useEffect(() => {
     const removeScreenshotListener = window.ghostAPI.onScreenshotCaptured((dataUrl: string) => {
       // Use the already-captured screenshot directly, don't capture again
-      sendMessage('Analyze this screenshot and tell me what is happening. Give suggestions if it is a conversation, code, or presentation.', dataUrl)
+      sendFromUser('Analyze this screenshot and tell me what is happening. Give suggestions if it is a conversation, code, or presentation.', dataUrl)
     })
     return () => removeScreenshotListener()
-  }, [sendMessage])
+  }, [sendFromUser])
 
   // Save conversation to .txt file
   const handleSaveConversation = useCallback(async () => {
@@ -195,25 +199,25 @@ export function Overlay({
     const language = notesLanguage(settings.whisperModel, settings.transcriptionLanguage)
     const request = buildMeetingNotesRequest(getTranscriptContext(), settings.contextLength, language, transcriptSpeakers, reasoning)
     if (!request.context) return
-    sendMessage(request.prompt, undefined, {
+    sendFromUser(request.prompt, undefined, {
       context: request.context,
       systemPrompt: request.systemPrompt,
       standalone: true,
       kind: 'notes',
     })
-  }, [getTranscriptContext, settings.contextLength, settings.whisperModel, settings.transcriptionLanguage, transcriptSpeakers, sendMessage, reasoning])
+  }, [getTranscriptContext, settings.contextLength, settings.whisperModel, settings.transcriptionLanguage, transcriptSpeakers, sendFromUser, reasoning])
 
   // Speech coach: a grammar review of the user's own phrases (mic), standalone
   // so the chat history and documents stay out of it.
   const handleCoach = useCallback((speech: string) => {
     const request = buildSpeechCoachRequest(speech, settings.contextLength, reasoning)
     if (!request.context) return
-    sendMessage(request.prompt, undefined, {
+    sendFromUser(request.prompt, undefined, {
       context: request.context,
       systemPrompt: request.systemPrompt,
       standalone: true,
     })
-  }, [settings.contextLength, sendMessage, reasoning])
+  }, [settings.contextLength, sendFromUser, reasoning])
 
   const handleSaveNotes = useCallback(async (markdown: string) => {
     const now = new Date()
@@ -385,7 +389,10 @@ export function Overlay({
           <div className="tool-group">
           {/* Screenshot full */}
           <button
-            onClick={analyzeScreenshot}
+            onClick={() => {
+              scrollToBottom()
+              analyzeScreenshot()
+            }}
             className="tool-btn"
             title={`Capture full screen (${keys('screenshot')})`}
             aria-label={`Capture full screen (${keys('screenshot')})`}
@@ -398,7 +405,10 @@ export function Overlay({
 
           {/* Screenshot crop */}
           <button
-            onClick={analyzeScreenshotCrop}
+            onClick={() => {
+              scrollToBottom()
+              analyzeScreenshotCrop()
+            }}
             className="tool-btn"
             title={`Capture screen region (${keys('cropScreenshot')})`}
             aria-label={`Capture screen region (${keys('cropScreenshot')})`}
@@ -472,7 +482,8 @@ export function Overlay({
       </div>
 
       {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto px-3 py-2 space-y-2 min-h-0">
+      <div className="relative flex-1 min-h-0">
+        <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto px-3 py-2" data-testid="chat-scroll">
           {messages.length === 0 && (
             <div className="flex flex-col items-center justify-center h-full text-center px-4">
               <div className="text-2xl mb-3 opacity-40">👻</div>
@@ -508,10 +519,23 @@ export function Overlay({
             </div>
           )}
 
-          {messages.map(msg => (
-            <MessageBubble key={msg.id} message={msg} onSaveNotes={handleSaveNotes} />
-          ))}
-          <div ref={messagesEndRef} />
+          <div ref={contentRef} className="space-y-2">
+            {messages.map(msg => (
+              <MessageBubble key={msg.id} message={msg} onSaveNotes={handleSaveNotes} />
+            ))}
+          </div>
+        </div>
+        {!following && messages.length > 0 && (
+          <button
+            onClick={scrollToBottom}
+            className="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2.5 py-1 rounded-full popover text-subhead font-medium text-ghost-text hover:text-ghost-accent transition-colors no-drag"
+          >
+            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 5v14m0 0l7-7m-7 7l-7-7" />
+            </svg>
+            Jump to latest
+          </button>
+        )}
       </div>
 
       {/* Quick Actions */}
@@ -521,7 +545,7 @@ export function Overlay({
             <QuickAction
               key={`${i}-${action.label}`}
               label={action.label}
-              onClick={() => sendMessage(action.prompt, undefined, { context: getTranscriptContext() })}
+              onClick={() => sendFromUser(action.prompt, undefined, { context: getTranscriptContext() })}
             />
           ))}
         </div>
@@ -530,21 +554,22 @@ export function Overlay({
       {/* Audio Capture */}
       <div className="px-3 py-1.5 border-t border-ghost-border no-drag">
           <AudioCapture
-            onTranscription={(text) => {
+            onTranscription={(text, manual) => {
               // sendMessage ignores requests while a reply is streaming; tell
               // AudioCapture so Auto mode retries this text on its next tick.
               if (isStreaming) return false
               // `text` is only the new/recent excerpt; the rest of the
               // conversation rides along as transcript context.
-              sendMessage(fillSuggestReplyPrompt(activePreset.suggestReplyPrompt, text), undefined, { context: getTranscriptContext() })
+              const send = manual ? sendFromUser : sendMessage
+              send(fillSuggestReplyPrompt(activePreset.suggestReplyPrompt, text), undefined, { context: getTranscriptContext() })
             }}
             onSummarize={() => {
               // Summaries come from the transcript alone: earlier summaries in the
               // chat would only repeat it and fill the context window
-              sendMessage('Summarize the conversation transcript into clear bullet points with the key topics discussed.', undefined, { context: getTranscriptContext(), standalone: true })
+              sendFromUser('Summarize the conversation transcript into clear bullet points with the key topics discussed.', undefined, { context: getTranscriptContext(), standalone: true })
             }}
             onSummarizePT={() => {
-              sendMessage('Summarize the conversation transcript into a bullet-point list of the key topics, where each topic has a short bold title followed by a brief explanation of what was said about it. Write everything in Brazilian Portuguese (pt-BR), regardless of the original language. Provide ONLY the list, nothing else.', undefined, { context: getTranscriptContext(), standalone: true })
+              sendFromUser('Summarize the conversation transcript into a bullet-point list of the key topics, where each topic has a short bold title followed by a brief explanation of what was said about it. Write everything in Brazilian Portuguese (pt-BR), regardless of the original language. Provide ONLY the list, nothing else.', undefined, { context: getTranscriptContext(), standalone: true })
             }}
             onNotes={handleGenerateNotes}
             onCoach={handleCoach}
@@ -560,7 +585,7 @@ export function Overlay({
         ref={inputRef}
         onSend={(content) => {
           // Any live transcript goes along as context, not inside the message
-          sendMessage(content, undefined, { context: getTranscriptContext() })
+          sendFromUser(content, undefined, { context: getTranscriptContext() })
         }}
         onStop={stopGeneration}
         focusShortcut={keys('focusInput')}
