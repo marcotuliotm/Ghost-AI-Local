@@ -131,21 +131,57 @@ impl Vault {
         fs::rename(&tmp, &target).map_err(|e| e.to_string())
     }
 
-    pub fn remove(&self, id: &str) {
-        if is_valid_id(id) {
-            let _ = fs::remove_file(self.file(id));
-        }
+    /// Whether a session file is on disk (readable or not)
+    pub fn exists(&self, id: &str) -> bool {
+        is_valid_id(id) && fs::symlink_metadata(self.file(id)).is_ok()
     }
 
-    /// Every session file, including ones that couldn't be read
-    pub fn remove_all(&self) {
-        let Ok(entries) = fs::read_dir(&self.dir) else { return };
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.ends_with(".json") || name.ends_with(".json.tmp") {
-                let _ = fs::remove_file(entry.path());
+    /// Deletes a session file and any half-written copy of it. An error means
+    /// the session is still on disk, so the caller must not say it's gone.
+    pub fn remove(&self, id: &str) -> Result<(), String> {
+        if !is_valid_id(id) {
+            return Err("Invalid session id".into());
+        }
+        let tmp = remove_if_there(&self.dir.join(format!("{id}.json.tmp")));
+        remove_if_there(&self.file(id)).and(tmp)
+    }
+
+    /// Every session file, including ones that couldn't be read. Tries them
+    /// all, then reports how many are still there.
+    pub fn remove_all(&self) -> Result<(), String> {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut failed = 0;
+        let mut last = String::new();
+        for entry in entries {
+            let removed = entry.map_err(|e| e.to_string()).and_then(|entry| {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.ends_with(".json") || name.ends_with(".json.tmp") {
+                    remove_if_there(&entry.path())
+                } else {
+                    Ok(())
+                }
+            });
+            if let Err(e) = removed {
+                failed += 1;
+                last = e;
             }
         }
+        if failed > 0 {
+            return Err(format!("{failed} session file(s) could not be deleted: {last}"));
+        }
+        Ok(())
+    }
+}
+
+/// Deletes a file; one that is already gone counts as deleted
+fn remove_if_there(path: &Path) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
     }
 }
 
@@ -265,8 +301,33 @@ mod tests {
         // Another key can't read it (skipped, not deleted)
         assert!(Vault::new(dir.clone(), Some([8; 32])).load_all().is_empty());
         assert!(dir.join(format!("{ID}.json")).exists());
-        vault.remove_all();
+        vault.remove_all().unwrap();
         assert!(vault.load_all().is_empty());
+        fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn removing_reports_files_that_stay_on_disk() {
+        let dir = temp_dir("remove");
+        let vault = Vault::new(dir.clone(), Some([7; 32]));
+        // Nothing saved yet: nothing left behind either
+        assert_eq!(vault.remove(ID), Ok(()));
+        assert_eq!(vault.remove_all(), Ok(()));
+        assert!(vault.remove("../x").is_err());
+
+        // A copy left half-written by a crash goes with the session
+        vault.write(ID, "{}").unwrap();
+        fs::write(dir.join(format!("{ID}.json.tmp")), "x").unwrap();
+        assert_eq!(vault.remove(ID), Ok(()));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+
+        // A folder in the file's place can't be removed as a file (this fails for root too)
+        fs::create_dir(dir.join(format!("{ID}.json"))).unwrap();
+        fs::write(dir.join("1b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2b.json"), "x").unwrap();
+        assert!(vault.remove(ID).is_err());
+        assert!(vault.exists(ID));
+        assert!(vault.remove_all().unwrap_err().starts_with("1 session file(s)"));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1); // the others are still deleted
         fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 

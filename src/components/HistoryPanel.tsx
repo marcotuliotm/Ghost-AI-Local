@@ -48,6 +48,7 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
   const [open, setOpen] = useState<Session | null>(null)
   // Deleting one session or all of them can't be undone: second click confirms
   const { isArmed, confirm, cancel } = useConfirmClick()
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const [encrypted, setEncrypted] = useState<boolean | null>(null)
   // Tauri: sessions the Electron version saved, waiting to be imported
   const legacy = window.ghostAPI.sessionsLegacy
@@ -88,15 +89,27 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
     if (session) setOpen(session)
   }
 
-  const deleteSession = async (id: string) => {
-    await window.ghostAPI.sessionsDelete(id)
-    setOpen(null)
+  // A file that couldn't be deleted is still on this machine: say so
+  const runDelete = async (what: string, call: () => Promise<{ success: boolean; error?: string }>) => {
+    setDeleteError(null)
+    let failure: string | null = null
+    try {
+      const res = await call()
+      if (!res.success) failure = res.error || 'unknown error'
+    } catch (e) {
+      failure = e instanceof Error ? e.message : String(e)
+    }
+    if (failure !== null) setDeleteError(`Couldn't delete ${what}: ${failure}`)
     await refresh(query)
+    return failure === null
+  }
+
+  const deleteSession = async (id: string) => {
+    if (await runDelete('this session', () => window.ghostAPI.sessionsDelete(id))) setOpen(null)
   }
 
   const deleteAll = () => confirm('all', async () => {
-    await window.ghostAPI.sessionsDeleteAll()
-    await refresh(query)
+    await runDelete('every session', () => window.ghostAPI.sessionsDeleteAll())
   })
 
   const importLegacy = async () => {
@@ -152,7 +165,7 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
       <div className="w-full h-full flex flex-col glass overflow-hidden animate-fade-in" data-testid="history-session">
         <div className="toolbar">
           <div className="flex items-center gap-2 min-w-0">
-            <BackButton onClick={() => { cancel(); setOpen(null) }} title="Back to history" />
+            <BackButton onClick={() => { cancel(); setDeleteError(null); setOpen(null) }} title="Back to history" />
             <span className="text-body font-semibold text-ghost-text truncate" title={open.title}>{open.title}</span>
           </div>
           <div className="flex items-center gap-1 no-drag flex-shrink-0">
@@ -173,6 +186,7 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
           </div>
         </div>
         <div className="flex-1 overflow-y-auto px-3 py-2 space-y-2 no-drag">
+          {deleteError && <p className="text-callout text-ghost-error leading-relaxed" role="alert">{deleteError}</p>}
           <p className="text-subhead text-ghost-text-muted">
             {formatDate(open.startedAt)}{open.model && ` · ${open.model}`}{open.preset && ` · ${open.preset}`}
           </p>
@@ -209,6 +223,7 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 no-drag">
+        {deleteError && <p className="text-callout text-ghost-error leading-relaxed" role="alert">{deleteError}</p>}
         {encrypted === false && (
           <p className="text-callout text-ghost-error leading-relaxed" role="alert">
             Encryption is not available on this system, so sessions are not saved.

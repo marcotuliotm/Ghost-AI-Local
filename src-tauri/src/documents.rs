@@ -419,14 +419,20 @@ impl DocumentStore {
         result
     }
 
-    pub fn remove(&self, id: &str) -> Vec<DocumentInfo> {
+    /// Drops a document and its text from the index file. If the file can't be
+    /// rewritten the text is still on disk, so the document stays listed and
+    /// the error is returned.
+    pub fn remove(&self, id: &str) -> Result<Vec<DocumentInfo>, String> {
         self.with(|l| {
-            l.docs.retain(|d| d.id != id);
-            l.tokens.remove(id);
-            if let Err(e) = Self::save(l, &self.dir) {
-                eprintln!("[documents] Could not save the index: {e}");
+            if let Some(at) = l.docs.iter().position(|d| d.id == id) {
+                let doc = l.docs.remove(at);
+                if let Err(e) = Self::save(l, &self.dir) {
+                    l.docs.insert(at, doc);
+                    return Err(e);
+                }
+                l.tokens.remove(id);
             }
-            l.docs.iter().map(info).collect()
+            Ok(l.docs.iter().map(info).collect())
         })
     }
 
@@ -563,7 +569,7 @@ mod tests {
         assert!(!on_disk.contains("Python") && !on_disk.contains("budgets"), "the index must be encrypted");
         let reopened = DocumentStore::new(dir.clone(), test_key);
         assert_eq!(reopened.list().len(), 2);
-        assert_eq!(reopened.remove(&cv).len(), 1);
+        assert_eq!(reopened.remove(&cv).unwrap().len(), 1);
         assert!(reopened.has_enabled());
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -596,6 +602,24 @@ mod tests {
     }
 
     #[test]
+    fn a_document_still_on_disk_is_not_reported_as_removed() {
+        let dir = std::env::temp_dir().join(format!("ghost-documents-remove-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = DocumentStore::new(dir.clone(), test_key);
+        let id = store.add(vec![file("cv.md", "Rust"), file("notes.md", "Budget")]).added[0].id.clone();
+        // A folder where the new index is written first: the save fails (for root too)
+        std::fs::create_dir(dir.join("index.json.tmp")).unwrap();
+        assert!(store.remove(&id).is_err());
+        let names: Vec<String> = store.list().into_iter().map(|d| d.name).collect();
+        assert_eq!(names, ["cv.md", "notes.md"]);
+
+        std::fs::remove_dir(dir.join("index.json.tmp")).unwrap();
+        assert_eq!(store.remove(&id).unwrap().len(), 1); // trying again works
+        assert_eq!(DocumentStore::new(dir.clone(), test_key).list().len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn an_index_that_cant_be_decrypted_is_never_overwritten() {
         let dir = std::env::temp_dir().join(format!("ghost-documents-locked-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -608,7 +632,7 @@ mod tests {
         let res = locked.add(vec![file("notes.md", "Budget")]);
         assert!(res.added.is_empty());
         assert!(res.errors[0].error.contains("can't be unlocked"));
-        locked.remove("anything");
+        let _ = locked.remove("anything");
         assert_eq!(std::fs::read(dir.join("index.json")).unwrap(), before);
 
         // With the key back, the documents are all there
