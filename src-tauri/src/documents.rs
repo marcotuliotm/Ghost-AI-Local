@@ -317,8 +317,11 @@ fn now_millis() -> serde_json::Number {
 }
 
 struct Loaded {
-    /// Key for the index file (`None`: no key store, the file is plain text but private)
+    /// Key for the index file. `None` (no key store, or Keychain access
+    /// denied): nothing is written, new documents last until the app quits
     key: Option<[u8; 32]>,
+    /// Documents added without a key: only in memory, never on disk
+    memory_only: HashSet<String>,
     /// The saved index couldn't be decrypted: nothing is saved over it
     locked: bool,
     docs: Vec<StoredDocument>,
@@ -335,6 +338,7 @@ pub struct DocumentStore {
 }
 
 const LOCKED: &str = "Your saved documents can't be unlocked (Keychain), so changes aren't saved.";
+const NO_KEY: &str = "Encryption is not available (Keychain), so document changes aren't saved to disk.";
 
 impl DocumentStore {
     pub fn new(dir: PathBuf, key: fn() -> Option<[u8; 32]>) -> Self {
@@ -345,17 +349,25 @@ impl DocumentStore {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let loaded = guard.get_or_insert_with(|| {
             let key = (self.key)();
-            let (text, locked) = match docs::load_index(&self.dir, key.as_ref()) {
-                docs::Index::Text(text) => (Some(text), false),
-                docs::Index::Missing => (None, false),
-                docs::Index::Locked => (None, true),
+            let (text, plain, locked) = match docs::load_index(&self.dir, key.as_ref()) {
+                docs::Index::Text(text) => (Some(text), false, false),
+                docs::Index::Plain(text) => (Some(text), true, false),
+                docs::Index::Missing => (None, false, false),
+                docs::Index::Locked => (None, false, true),
             };
             // Older indexes may carry embeddings and other fields: ignored, dropped on the next save
-            let docs = text
-                .and_then(|text| serde_json::from_str::<IndexFile>(&text).ok())
-                .map(|i| i.docs)
-                .unwrap_or_default();
-            Loaded { key, locked, docs, tokens: HashMap::new() }
+            let index = text.and_then(|text| serde_json::from_str::<IndexFile>(&text).ok());
+            // A plain-text index is encrypted now, not on the next change
+            // (one that can't be parsed is left as it is)
+            let encrypt_now = plain && key.is_some() && index.is_some();
+            let docs = index.map(|i| i.docs).unwrap_or_default();
+            let loaded = Loaded { key, memory_only: HashSet::new(), locked, docs, tokens: HashMap::new() };
+            if encrypt_now {
+                if let Err(e) = Self::save(&loaded, &self.dir) {
+                    eprintln!("[documents] Could not encrypt the plain-text index: {e}");
+                }
+            }
+            loaded
         });
         f(loaded)
     }
@@ -364,8 +376,9 @@ impl DocumentStore {
         if loaded.locked {
             return Err(LOCKED.into());
         }
+        let key = loaded.key.as_ref().ok_or(NO_KEY)?;
         let text = serde_json::to_string(&serde_json::json!({ "version": 2, "docs": loaded.docs })).map_err(|e| e.to_string())?;
-        docs::save_index(dir, &text, loaded.key.as_ref())
+        docs::save_index(dir, &text, key)
     }
 
     pub fn list(&self) -> Vec<DocumentInfo> {
@@ -376,7 +389,9 @@ impl DocumentStore {
         self.with(|l| l.docs.iter().any(|d| d.enabled))
     }
 
-    /// Chunk and store the files the user picked (as read by `docs::read`)
+    /// Chunk and store the files the user picked (as read by `docs::read`).
+    /// When they can't be saved they still work until the app quits, and
+    /// `errors` says so.
     pub fn add(&self, files: Vec<docs::ReadFile>) -> AddResult {
         let mut result = AddResult::default();
         let save_error = self.with(|l| {
@@ -409,12 +424,16 @@ impl DocumentStore {
                     chunks,
                 };
                 result.added.push(info(&doc));
+                if l.key.is_none() {
+                    l.memory_only.insert(doc.id.clone());
+                }
                 l.docs.push(doc);
             }
             if result.added.is_empty() { Ok(()) } else { Self::save(l, &self.dir) }
         });
         if let Err(e) = save_error {
             eprintln!("[documents] Could not save the index: {e}");
+            result.errors.push(AddError { name: "Added until you quit Ghost AI".into(), error: e });
         }
         result
     }
@@ -426,6 +445,10 @@ impl DocumentStore {
         self.with(|l| {
             if let Some(at) = l.docs.iter().position(|d| d.id == id) {
                 let doc = l.docs.remove(at);
+                if l.memory_only.remove(id) {
+                    l.tokens.remove(id);
+                    return Ok(l.docs.iter().map(info).collect()); // it never reached the disk
+                }
                 if let Err(e) = Self::save(l, &self.dir) {
                     l.docs.insert(at, doc);
                     return Err(e);
@@ -583,7 +606,7 @@ mod tests {
     }
 
     #[test]
-    fn old_index_with_embeddings_loads_and_is_encrypted_on_the_next_save() {
+    fn old_plain_index_with_embeddings_loads_and_is_encrypted_at_once() {
         let dir = std::env::temp_dir().join(format!("ghost-documents-old-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -595,7 +618,7 @@ mod tests {
         let store = DocumentStore::new(dir.clone(), test_key);
         assert_eq!(store.list()[0].chunk_count, 1);
         assert_eq!(store.search("rust", 6, 0)[0].text, "Rust");
-        store.set_enabled("a", true);
+        // Encrypted on load, with no change from the user
         assert!(!std::fs::read_to_string(dir.join("index.json")).unwrap().contains("Rust"));
         assert_eq!(DocumentStore::new(dir.clone(), test_key).search("rust", 6, 0)[0].text, "Rust");
         std::fs::remove_dir_all(dir).unwrap();
@@ -616,6 +639,44 @@ mod tests {
         std::fs::remove_dir(dir.join("index.json.tmp")).unwrap();
         assert_eq!(store.remove(&id).unwrap().len(), 1); // trying again works
         assert_eq!(DocumentStore::new(dir.clone(), test_key).list().len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn without_a_key_documents_stay_in_memory_and_never_reach_the_disk() {
+        let dir = std::env::temp_dir().join(format!("ghost-documents-nokey-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = DocumentStore::new(dir.clone(), || None);
+        let res = store.add(vec![file("cv.md", "Rust")]);
+        // Usable now, and the user is told it won't be kept
+        assert_eq!(res.added.len(), 1);
+        assert!(res.errors[0].error.contains("aren't saved"));
+        assert_eq!(store.search("rust", 6, 0)[0].text, "Rust");
+        store.set_enabled(&res.added[0].id, false);
+        assert!(!dir.exists());
+        assert!(store.remove(&res.added[0].id).unwrap().is_empty());
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn without_a_key_a_plain_index_is_left_as_it_is() {
+        let dir = std::env::temp_dir().join(format!("ghost-documents-plain-nokey-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = r#"{"version":2,"docs":[{"id":"a","name":"cv.md","ext":"md","size":3,"addedAt":1,"enabled":true,"chunks":[{"text":"Rust"}]}]}"#;
+        std::fs::write(dir.join("index.json"), old).unwrap();
+        let store = DocumentStore::new(dir.clone(), || None);
+        let added = store.add(vec![file("notes.md", "Budget")]).added[0].id.clone();
+        assert_eq!(store.list().len(), 2);
+        // Its text is still in the file, so it can't be reported as removed
+        assert!(store.remove("a").is_err());
+        assert_eq!(store.remove(&added).unwrap().len(), 1);
+        assert_eq!(std::fs::read_to_string(dir.join("index.json")).unwrap(), old);
+
+        // One that can't be parsed isn't replaced by an empty index either
+        std::fs::write(dir.join("index.json"), "{broken").unwrap();
+        assert!(DocumentStore::new(dir.clone(), test_key).list().is_empty());
+        assert_eq!(std::fs::read_to_string(dir.join("index.json")).unwrap(), "{broken");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

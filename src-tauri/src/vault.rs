@@ -9,6 +9,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
@@ -58,7 +59,12 @@ fn test_key(debug_build: bool, value: Option<std::ffi::OsString>) -> Option<Opti
 /// The key from the system key store, created there on first use. `None`
 /// when there is no key store (then nothing is saved). In debug builds on
 /// other systems, `GHOST_TEST_SESSION_KEY` stands in for it (`test_key`).
+///
+/// One caller at a time: sessions and documents may both ask first, and if
+/// each created a key, what was encrypted with the replaced one would be lost.
 pub fn system_key() -> Option<[u8; 32]> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(key) = test_key(cfg!(debug_assertions), std::env::var_os(TEST_KEY_VAR)) {
         return key;
     }

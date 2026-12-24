@@ -59,22 +59,23 @@ pub fn read(path: &Path) -> ReadFile {
 pub enum Index {
     /// No index yet
     Missing,
-    /// The index JSON (decrypted, or an older plain-text index)
+    /// The decrypted index JSON
     Text(String),
+    /// The JSON of an index saved in plain text by an older version: to be
+    /// rewritten encrypted as soon as there is a key
+    Plain(String),
     /// An encrypted index that this key (or no key) can't open: it must not
     /// be overwritten, or the user's documents would be lost
     Locked,
 }
 
 /// Write the index atomically (a crash never leaves a half-written file),
-/// readable by this user only (0600 in a 0700 folder). With a key the
-/// documents' text is encrypted as the sessions are (`vault.rs`), so a copy
-/// of the file (a backup, another app) doesn't expose the CV or notes.
-pub fn save_index(dir: &Path, json_text: &str, key: Option<&[u8; 32]>) -> Result<(), String> {
-    let body = match key {
-        Some(key) => vault::seal(key, json_text)?,
-        None => json_text.to_string(),
-    };
+/// readable by this user only (0600 in a 0700 folder). The documents' text is
+/// always encrypted, as the sessions are (`vault.rs`), so a copy of the file
+/// (a backup, another app) doesn't expose the CV or notes. The key isn't
+/// optional: there is no way to write this file in plain text.
+pub fn save_index(dir: &Path, json_text: &str, key: &[u8; 32]) -> Result<(), String> {
+    let body = vault::seal(key, json_text)?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     vault::restrict(dir, 0o700);
     let tmp = dir.join("index.json.tmp");
@@ -85,8 +86,7 @@ pub fn save_index(dir: &Path, json_text: &str, key: Option<&[u8; 32]>) -> Result
 pub fn load_index(dir: &Path, key: Option<&[u8; 32]>) -> Index {
     let Ok(body) = fs::read(dir.join("index.json")) else { return Index::Missing };
     if !vault::is_sealed(&body) {
-        // Saved before encryption (rewritten encrypted on the next change)
-        return Index::Text(String::from_utf8_lossy(&body).into_owned());
+        return Index::Plain(String::from_utf8_lossy(&body).into_owned());
     }
     match key.and_then(|k| vault::open(k, &body)) {
         Some(text) => Index::Text(text),
@@ -119,7 +119,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(load_index(&dir, Some(&[5; 32])), Index::Missing);
         let json = r#"{"version":2,"docs":[{"text":"Salário pretendido"}]}"#;
-        save_index(&dir, json, Some(&[5; 32])).unwrap();
+        save_index(&dir, json, &[5; 32]).unwrap();
         let on_disk = fs::read_to_string(dir.join("index.json")).unwrap();
         assert!(!on_disk.contains("Salário"));
         assert_eq!(load_index(&dir, Some(&[5; 32])), Index::Text(json.into()));
@@ -136,19 +136,13 @@ mod tests {
     }
 
     #[test]
-    fn plain_index_still_loads_and_without_a_key_stays_private() {
+    fn plain_index_still_loads() {
         let dir = std::env::temp_dir().join(format!("ghost-docs-plain-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("index.json"), r#"{"version":1,"docs":[]}"#).unwrap();
-        assert_eq!(load_index(&dir, Some(&[5; 32])), Index::Text(r#"{"version":1,"docs":[]}"#.into()));
-        save_index(&dir, "{\"version\":2}", None).unwrap();
-        assert_eq!(load_index(&dir, None), Index::Text("{\"version\":2}".into()));
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(fs::metadata(dir.join("index.json")).unwrap().permissions().mode() & 0o777, 0o600);
-        }
+        assert_eq!(load_index(&dir, Some(&[5; 32])), Index::Plain(r#"{"version":1,"docs":[]}"#.into()));
+        assert_eq!(load_index(&dir, None), Index::Plain(r#"{"version":1,"docs":[]}"#.into()));
         fs::remove_dir_all(dir).unwrap();
     }
 }
