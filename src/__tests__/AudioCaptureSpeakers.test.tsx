@@ -190,6 +190,10 @@ describe('AudioCapture speakers, questions and echo', () => {
     await startRecording('System')
     say('system', 'Hello from the call.', { speaker: 'A' })
     fireEvent.click(screen.getByText('Clear'))
+    // The first click only arms the button
+    expect(nativeAudio().reset).not.toHaveBeenCalled()
+    expect(screen.getByText('Hello from the call.')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Clear?'))
     expect(nativeAudio().reset).toHaveBeenCalled()
     expect(screen.queryByText('Hello from the call.')).toBeNull()
   })

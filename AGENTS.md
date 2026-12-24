@@ -54,7 +54,7 @@ Ghost-AI-Local/
 │   │   ├── useDiarization.ts # Speakers mode: the switch, the speaker model's download/load, threshold and merges sent to Rust
 │   │   ├── useAutoSend.ts    # Auto timer: sends only the new text, retries when declined
 │   │   ├── useSessionHistory.ts # Saves the current session (debounced, after streaming) while saveSessions is on
-│   │   ├── useConfirmClick.ts # Two-click confirmation for destructive buttons (History Delete / Delete all, Documents remove)
+│   │   ├── useConfirmClick.ts # Two-click confirmation for destructive buttons (History Delete / Delete all, Documents remove, model Delete, Clear chat / transcript)
 │   │   ├── useStickToBottom.ts # Chat scroll: follows the newest text until the user scrolls up (Jump to latest)
 │   │   ├── useLlamaCpp.ts    # Built-in models: installed list, downloads, actions, image support
 │   │   └── useWhisper.ts     # Whisper model load/status/progress, model/language, reload detection

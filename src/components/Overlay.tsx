@@ -5,6 +5,7 @@ import { MessageBubble } from './MessageBubble'
 import { AudioCapture } from './AudioCapture'
 import { useTranscriptContext } from '../hooks/useTranscriptContext'
 import { useStickToBottom } from '../hooks/useStickToBottom'
+import { useConfirmClick } from '../hooks/useConfirmClick'
 import { useSessionHistory } from '../hooks/useSessionHistory'
 import type { SendMessageOptions } from '../hooks/useGhostAI'
 import { usageRatio, type ContextUsage } from '../lib/context'
@@ -127,6 +128,11 @@ export function Overlay({
     scrollToBottom()
     sendMessage(...args)
   }, [scrollToBottom, sendMessage])
+
+  // Clearing the chat can't be undone (and stops a reply in progress): second click confirms
+  const { isArmed, confirm, cancel } = useConfirmClick()
+  const clearArmed = isArmed('chat') && messages.length > 0
+  const clearLabel = clearArmed ? 'Click again to clear the chat' : 'Clear chat'
 
   // Focus input on shortcut
   useEffect(() => {
@@ -440,16 +446,28 @@ export function Overlay({
           </button>
 
           {/* Clear chat */}
-          <button
-            onClick={clearChat}
-            className="tool-btn"
-            title="Clear chat"
-            aria-label="Clear chat"
-          >
-            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-            </svg>
-          </button>
+          <div className="relative flex">
+            <button
+              onClick={() => confirm('chat', clearChat)}
+              onBlur={cancel}
+              disabled={messages.length === 0}
+              className={`tool-btn ${clearArmed ? 'tool-btn-danger' : ''}`}
+              title={clearLabel}
+              aria-label={clearLabel}
+            >
+              <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+            </button>
+            {clearArmed && (
+              <div
+                className="absolute right-0 top-full mt-1 px-2.5 py-1 popover rounded-lg z-50 text-callout text-ghost-error whitespace-nowrap pointer-events-none"
+                role="status"
+              >
+                Click again to clear
+              </div>
+            )}
+          </div>
 
           </div>
           <div className="tool-group">
