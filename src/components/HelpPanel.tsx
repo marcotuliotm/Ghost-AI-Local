@@ -141,7 +141,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
                 </svg>
               }
               label="Clear Chat"
-              description="Deletes all messages from the current conversation"
+              description="Deletes all messages from the current conversation (click twice to confirm)"
             />
             <ButtonRow
               icon={
@@ -256,7 +256,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
             <ButtonRow
               icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-ghost-fill-strong text-ghost-text-muted">Clear</span>}
               label="Clear"
-              description="Clears the accumulated transcription"
+              description="Clears the accumulated transcription (click twice to confirm)"
             />
           </div>
         </Section>

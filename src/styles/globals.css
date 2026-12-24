@@ -245,6 +245,12 @@ html, body, #root {
 
 .tool-btn:hover { background: rgb(var(--surface) / 0.1); color: rgb(var(--label)); }
 .tool-btn:active { background: rgb(var(--surface) / 0.16); }
+/* Armed destructive button: waiting for the confirming click */
+.tool-btn-danger, .tool-btn-danger:hover {
+  background: theme('colors.ghost.error / 15%');
+  color: theme('colors.ghost.error');
+  box-shadow: 0 0 0 1px theme('colors.ghost.error');
+}
 .tool-btn:disabled { opacity: 0.35; background: transparent; }
 .tool-btn svg { width: 15px; height: 15px; }
 

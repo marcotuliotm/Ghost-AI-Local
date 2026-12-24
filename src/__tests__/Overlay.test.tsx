@@ -182,12 +182,36 @@ describe('Overlay', () => {
       expect(onOpenHelp).toHaveBeenCalledTimes(1)
     })
 
-    it('should call clearChat when clear button is clicked', () => {
-      const clearChat = vi.fn()
-      render(<Overlay {...defaultProps} clearChat={clearChat} />)
+    describe('Clear chat', () => {
+      const messages = [{ id: '1', role: 'user' as const, content: 'Hi', timestamp: 0 }]
 
-      fireEvent.click(screen.getByTitle('Clear chat'))
-      expect(clearChat).toHaveBeenCalledTimes(1)
+      it('should clear only on the second click', () => {
+        const clearChat = vi.fn()
+        render(<Overlay {...defaultProps} messages={messages} clearChat={clearChat} />)
+
+        fireEvent.click(screen.getByTitle('Clear chat'))
+        expect(clearChat).not.toHaveBeenCalled()
+        expect(screen.getByText('Click again to clear')).toBeInTheDocument()
+
+        fireEvent.click(screen.getByTitle('Click again to clear the chat'))
+        expect(clearChat).toHaveBeenCalledTimes(1)
+        expect(screen.queryByText('Click again to clear')).toBeNull()
+      })
+
+      it('should disarm when the button loses focus', () => {
+        const clearChat = vi.fn()
+        render(<Overlay {...defaultProps} messages={messages} clearChat={clearChat} />)
+
+        fireEvent.click(screen.getByTitle('Clear chat'))
+        fireEvent.blur(screen.getByTitle('Click again to clear the chat'))
+        fireEvent.click(screen.getByTitle('Clear chat'))
+        expect(clearChat).not.toHaveBeenCalled()
+      })
+
+      it('should be disabled when there is nothing to clear', () => {
+        render(<Overlay {...defaultProps} messages={[]} />)
+        expect(screen.getByTitle('Clear chat')).toBeDisabled()
+      })
     })
 
     it('should call analyzeScreenshot when screenshot button is clicked', () => {

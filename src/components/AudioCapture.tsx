@@ -3,6 +3,7 @@ import { useWhisper } from '../hooks/useWhisper'
 import { useNativeAudioGraph, type AudioSource, type NativeSegment } from '../hooks/useNativeAudioGraph'
 import { useDiarization } from '../hooks/useDiarization'
 import { useAutoSend } from '../hooks/useAutoSend'
+import { useConfirmClick } from '../hooks/useConfirmClick'
 import {
   appendToSegments,
   displaySpeaker,
@@ -265,6 +266,9 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
     onCoach(mySpeech.join('\n'))
   }, [mySpeech, onCoach])
 
+  // The transcript can't be recovered once cleared: second click confirms
+  const { isArmed, confirm, cancel } = useConfirmClick()
+  const clearArmed = isArmed('transcript')
   const handleClearTranscript = useCallback(() => {
     setOfferNotes(false)
     resetTranscript()
@@ -721,10 +725,15 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
                 {isSavingTranscript ? 'Saving...' : 'Save'}
               </button>
               <button
-                onClick={handleClearTranscript}
-                className="px-2 py-0.5 rounded-full text-subhead bg-ghost-fill text-ghost-text-muted hover:bg-ghost-fill-strong transition-colors"
+                onClick={() => confirm('transcript', handleClearTranscript)}
+                onBlur={cancel}
+                className={`px-2 py-0.5 rounded-full text-subhead transition-colors ${clearArmed
+                  ? 'bg-ghost-error/15 text-ghost-error ring-1 ring-ghost-error'
+                  : 'bg-ghost-fill text-ghost-text-muted hover:bg-ghost-fill-strong'}`}
+                title={clearArmed ? 'Click again to clear the transcript' : 'Clear the transcript'}
+                aria-label={clearArmed ? 'Click again to clear the transcript' : 'Clear the transcript'}
               >
-                Clear
+                {clearArmed ? 'Clear?' : 'Clear'}
               </button>
             </div>
           )}
