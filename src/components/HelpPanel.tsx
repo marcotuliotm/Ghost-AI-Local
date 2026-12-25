@@ -200,7 +200,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
                 </svg>
               }
               label="Record / Stop"
-              description="Starts or stops audio capture. Audio is transcribed locally by Whisper, using the model and language chosen in Settings (a model change made while recording applies after Stop). If macOS kills the stream (~20 min), it auto-reconnects"
+              description="Starts or stops audio capture. Audio is transcribed locally by Whisper, using the model and language chosen in Settings (a model change made while recording applies after Stop). A new recording replaces the transcript on screen, so it asks for a second click. If macOS kills the stream (~20 min), it auto-reconnects"
             />
             <ButtonRow
               icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-ghost-accent/20 text-ghost-accent">Questions</span>}

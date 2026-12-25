@@ -266,9 +266,15 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
     onCoach(mySpeech.join('\n'))
   }, [mySpeech, onCoach])
 
-  // The transcript can't be recovered once cleared: second click confirms
+  // The transcript can't be recovered once cleared, and a new recording starts
+  // from an empty one: second click confirms both
   const { isArmed, confirm, cancel } = useConfirmClick()
   const clearArmed = isArmed('transcript')
+  const recordArmed = isArmed('record') && segments.length > 0 && !isCapturing
+  const handleRecord = useCallback(() => {
+    if (segmentsRef.current.length > 0) return confirm('record', startCapture)
+    return startCapture()
+  }, [confirm, startCapture])
   const handleClearTranscript = useCallback(() => {
     setOfferNotes(false)
     resetTranscript()
@@ -468,11 +474,14 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
 
         {/* Record button */}
         <button
-          onClick={status === 'listening' ? handleStop : startCapture}
+          onClick={status === 'listening' ? handleStop : handleRecord}
+          onBlur={cancel}
           disabled={!isConnected || !whisperReady || status === 'requesting'}
           className={`relative p-1.5 rounded-lg transition-all duration-200 ${
             status === 'listening'
               ? 'bg-ghost-error/30 hover:bg-ghost-error/40 ring-2 ring-ghost-error/50'
+              : recordArmed
+                ? 'bg-ghost-warning/20 hover:bg-ghost-warning/30 ring-1 ring-ghost-warning'
               : status === 'error'
                 ? 'bg-ghost-warning/20 hover:bg-ghost-warning/30'
                 : whisperReady
@@ -482,6 +491,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
           title={
             !whisperReady ? 'Waiting for Whisper...'
               : status === 'listening' ? 'Stop'
+              : recordArmed ? 'Click again to replace the transcript'
               : `Transcribe: ${sourceIcons[audioSource]}`
           }
         >
@@ -496,7 +506,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
           )}
           {audioSource === 'system' ? (
             <svg className={`w-3.5 h-3.5 ${
-              status === 'listening' ? 'text-ghost-error' : status === 'error' ? 'text-ghost-warning' : whisperReady ? 'text-ghost-text-muted' : 'text-ghost-text-muted/30'
+              status === 'listening' ? 'text-ghost-error' : recordArmed ? 'text-amber-700 dark:text-amber-300' : status === 'error' ? 'text-ghost-warning' : whisperReady ? 'text-ghost-text-muted' : 'text-ghost-text-muted/30'
             }`} fill={status === 'listening' ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                 d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"
@@ -504,7 +514,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
             </svg>
           ) : (
             <svg className={`w-3.5 h-3.5 ${
-              status === 'listening' ? 'text-ghost-error' : status === 'error' ? 'text-ghost-warning' : whisperReady ? 'text-ghost-text-muted' : 'text-ghost-text-muted/30'
+              status === 'listening' ? 'text-ghost-error' : recordArmed ? 'text-amber-700 dark:text-amber-300' : status === 'error' ? 'text-ghost-warning' : whisperReady ? 'text-ghost-text-muted' : 'text-ghost-text-muted/30'
             }`} fill={status === 'listening' ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                 d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"
@@ -533,7 +543,13 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
           </>
         )}
 
-        {(status === 'error' || status === 'listening') && errorMsg && (
+        {recordArmed && (
+          <span className="text-subhead text-amber-700 dark:text-amber-300" role="status">
+            Click again to replace the transcript
+          </span>
+        )}
+
+        {(status === 'error' || status === 'listening') && errorMsg && !recordArmed && (
           <span className="text-subhead text-ghost-warning truncate flex-1">{errorMsg}</span>
         )}
 
@@ -541,7 +557,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
           <span className="text-subhead text-ghost-text-muted animate-pulse">Requesting access...</span>
         )}
 
-        {status === 'idle' && whisperReady && (
+        {status === 'idle' && whisperReady && !recordArmed && (
           <span className="text-subhead text-ghost-text-tertiary truncate">
             {sourceIcons[audioSource]}
           </span>
