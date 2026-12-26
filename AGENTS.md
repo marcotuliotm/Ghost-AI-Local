@@ -32,6 +32,7 @@ Ghost-AI-Local/
 │   ├── types.ts              # All TypeScript interfaces (GhostAPI, Settings, ChatMessage, etc.)
 │   ├── platform/
 │   │   ├── tauri.ts          # GhostAPI over Tauri commands/events (everything runs in Rust)
+│   │   ├── localCopy.ts      # Cmd+C / Cmd+X of selected text through copy_text (stays on this Mac)
 │   │   └── CropOverlay.tsx   # Crop selection page (window labeled "crop")
 │   ├── components/
 │   │   ├── Overlay.tsx       # Main UI: chat, quick actions, audio, save, welcome screen
@@ -156,7 +157,7 @@ Commands (`invoke`, registered in `src-tauri/src/main.rs`):
 | `speakers_set` / `speakers_merge` / `transcript_reset` | Speakers mode on/off and threshold; fold one speaker's voice into another; forget speakers and echo memory (Clear) |
 | `markdown_render` | A reply as safe HTML (`markdown.rs`) |
 | `save_text_file` | Native save dialog + write (.txt / .md) |
-| `copy_text` | Native clipboard |
+| `copy_text` | Native clipboard; on macOS for this Mac only (no Universal Clipboard) |
 | `sessions_status` / `sessions_save` / `sessions_search` / `sessions_get` / `sessions_markdown` / `sessions_delete` / `sessions_delete_all` | Session history (`sessions.rs`: sanitizing, deleted-this-run ids, search, Markdown export) over the encrypted files (`vault.rs`) |
 | `sessions_legacy_scan` / `sessions_legacy_import` | Electron session import (count; decrypt with the Keychain password, save sanitized, remember imported ids) |
 | `docs_add` / `docs_list` / `docs_remove` / `docs_set_enabled` / `docs_search` | Documents (`documents.rs`): file picker + text extraction (PDF via `pdf-extract`, `docs.rs`), chunking, the index file, keyword search |
@@ -331,6 +332,7 @@ The app reaches the internet for one thing only: **model downloads the user aske
 - `models.rs` `download_file`: HTTPS only, and every redirect must stay on `huggingface.co` / `*.huggingface.co` / `*.hf.co` (`is_download_host`); no Referer. Every catalog file (Gemma + vision projector, Whisper, speaker model) has a pinned SHA-256 (Hugging Face's LFS oid); `download_file` deletes the file instead of renaming it into place when the hash differs. A new catalog entry needs its `sha256` (from `https://huggingface.co/api/models/<repo>/tree/main`, field `lfs.oid`).
 - `whisper_load` / `speaker_load` never download unless called with `allowDownload: true`, which only a Download/Retry click passes. Nothing downloads at startup or on a settings change.
 - No other HTTP client: `models.rs` is the only Rust file that may open a connection (checked by `networkPolicy.test.ts`).
+- Copied text stays on this Mac: `copy_text` writes the clipboard with `NSPasteboardContentsCurrentHostOnly` (`macos.rs` `copy_text_local`), so Universal Clipboard doesn't offer it to other devices. Cmd+C / Cmd+X on selected text go through it too (`src/platform/localCopy.ts`). Don't write the clipboard any other way (`localClipboard.test.ts`).
 - A navigation guard plugin (`main.rs` `navigation_guard`, `navigation::is_app_page`) keeps the windows on the app's own pages.
 - `src/__tests__/networkPolicy.test.ts` fails if the CSP gains a network source, the capabilities grow, UI code calls `fetch`/`XMLHttpRequest`/`WebSocket`/`window.open`, or a Rust file other than `models.rs` uses an HTTP client or socket.
 
