@@ -33,6 +33,7 @@ use ghost_ai::legacy;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+#[cfg(not(target_os = "macos"))]
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
@@ -934,8 +935,14 @@ async fn save_text_file(app: AppHandle, content: String, suggested_name: String,
     }
 }
 
+/// On macOS the text stays on this Mac: the usual clipboard is also offered to
+/// the user's other Apple devices (Universal Clipboard)
 #[tauri::command]
+#[cfg_attr(target_os = "macos", allow(unused_variables))]
 fn copy_text(app: AppHandle, text: String) -> bool {
+    #[cfg(target_os = "macos")]
+    return ghost_ai::macos::copy_text_local(&text);
+    #[cfg(not(target_os = "macos"))]
     app.clipboard().write_text(text).is_ok()
 }
 

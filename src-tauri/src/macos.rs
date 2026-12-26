@@ -99,6 +99,27 @@ fn set_level(window: *mut c_void, level: isize) {
     }
 }
 
+// NSPasteboardContentsOptions.currentHostOnly
+const CURRENT_HOST_ONLY: usize = 1 << 0;
+
+/// Copy text to the clipboard of this Mac only. A plain write is shared with
+/// the user's other Apple devices (Universal Clipboard, on by default with
+/// Handoff), so a copied transcript or reply would leave the machine.
+pub fn copy_text_local(text: &str) -> bool {
+    let Some(cls) = AnyClass::get(c"NSPasteboard") else { return false };
+    let text = NSString::from_str(text);
+    // The value of NSPasteboardTypeString
+    let kind = NSString::from_str("public.utf8-plain-text");
+    unsafe {
+        let pasteboard: *mut AnyObject = msg_send![cls, generalPasteboard];
+        let Some(pasteboard) = pasteboard.as_ref() else { return false };
+        // Also clears the previous contents
+        let _: isize = msg_send![pasteboard, prepareForNewContentsWithOptions: CURRENT_HOST_ONLY];
+        let ok: Bool = msg_send![pasteboard, setString: &*text, forType: &*kind];
+        ok.as_bool()
+    }
+}
+
 /// The pointer, in global display points (top-left origin)
 pub fn pointer_location() -> (f64, f64) {
     unsafe {
