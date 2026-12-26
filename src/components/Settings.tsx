@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { Settings, ModelInfo, Preset } from '../types'
 import {
   createPreset,
@@ -42,6 +42,8 @@ interface SettingsPanelProps {
   onRefreshModels: () => Promise<ModelInfo[]>
   // Saved shortcuts the main process could not register (owned by another app)
   shortcutErrors?: ShortcutAction[]
+  // Open at the model downloads (from "Download a model" in the overlay)
+  showModels?: boolean
 }
 
 export function SettingsPanel({
@@ -51,12 +53,18 @@ export function SettingsPanel({
   onBack,
   onRefreshModels,
   shortcutErrors = [],
+  showModels = false,
 }: SettingsPanelProps) {
   const [localSettings, setLocalSettings] = useState(settings)
 
   useEffect(() => {
     setLocalSettings(settings)
   }, [settings])
+
+  const modelsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (showModels) modelsRef.current?.scrollIntoView({ block: 'start' })
+  }, [showModels])
 
   const selectedModelInfo = models.find(m => m.name === localSettings.selectedModel)
 
@@ -189,13 +197,15 @@ export function SettingsPanel({
         </Section>
 
         {/* Built-in engine (llama.cpp) */}
-        <Section title="Built-in engine (llama.cpp)">
-          <BuiltInModels
-            selectedModel={localSettings.selectedModel}
-            onUse={selectedModel => setLocalSettings(prev => ({ ...prev, selectedModel }))}
-            onChange={onRefreshModels}
-          />
-        </Section>
+        <div ref={modelsRef} className="scroll-mt-3">
+          <Section title="Built-in engine (llama.cpp)">
+            <BuiltInModels
+              selectedModel={localSettings.selectedModel}
+              onUse={selectedModel => setLocalSettings(prev => ({ ...prev, selectedModel }))}
+              onChange={onRefreshModels}
+            />
+          </Section>
+        </div>
 
         {/* Presets */}
         <Section title="Presets">

@@ -31,6 +31,20 @@ const defaultProps = {
 }
 
 describe('SettingsPanel', () => {
+  describe('model downloads', () => {
+    it('should scroll to the model downloads only when opened for them', () => {
+      const scroll = vi.mocked(Element.prototype.scrollIntoView)
+      scroll.mockClear()
+      const { unmount } = render(<SettingsPanel {...defaultProps} />)
+      expect(scroll).not.toHaveBeenCalled()
+      unmount()
+
+      render(<SettingsPanel {...defaultProps} showModels />)
+      expect(scroll).toHaveBeenCalledTimes(1)
+      expect(scroll.mock.contexts[0]).toContainElement(screen.getByTestId('builtin-models'))
+    })
+  })
+
   describe('context window', () => {
     it('should save the selected context length', () => {
       const onUpdateSettings = vi.fn()

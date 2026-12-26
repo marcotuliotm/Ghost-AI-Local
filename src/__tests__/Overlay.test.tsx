@@ -76,6 +76,27 @@ describe('Overlay', () => {
       expect(screen.getByText(/No model downloaded yet/)).toBeInTheDocument()
     })
 
+    it('should open the model downloads from the welcome screen', () => {
+      const onOpenModels = vi.fn()
+      render(<Overlay {...defaultProps} isConnected={false} onOpenModels={onOpenModels} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Download a model' }))
+      expect(onOpenModels).toHaveBeenCalledTimes(1)
+    })
+
+    it('should not offer the download when a model is ready', () => {
+      render(<Overlay {...defaultProps} />)
+      expect(screen.queryByRole('button', { name: 'Download a model' })).toBeNull()
+    })
+
+    it('should open the model downloads from an empty model menu', () => {
+      const onOpenModels = vi.fn()
+      render(<Overlay {...defaultProps} isConnected={false} onOpenModels={onOpenModels} />)
+      fireEvent.click(screen.getByTitle('Change model'))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Download a model…' }))
+      expect(onOpenModels).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('menu', { name: 'Models' })).toBeNull()
+    })
+
     it('should show shortcuts in welcome screen', () => {
       render(<Overlay {...defaultProps} />)
       expect(screen.getByText('Show/Hide overlay')).toBeInTheDocument()
@@ -358,6 +379,17 @@ describe('Overlay', () => {
       render(<Overlay {...defaultProps} isConnected={false} connectionError="Could not list the models" />)
       expect(screen.getByText('Could not list the models')).toBeInTheDocument()
       expect(screen.queryByText(/No model downloaded yet/)).toBeNull()
+    })
+
+    it('should look for the models again after an error', async () => {
+      let finish = (_: boolean) => {}
+      const checkConnection = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve }))
+      render(<Overlay {...defaultProps} isConnected={false} connectionError="Could not list the models" checkConnection={checkConnection} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(checkConnection).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('button', { name: 'Checking...' })).toBeDisabled()
+      finish(false)
+      expect(await screen.findByRole('button', { name: 'Try again' })).toBeEnabled()
     })
 
     it('should wire the Stop button to stopGeneration', () => {
