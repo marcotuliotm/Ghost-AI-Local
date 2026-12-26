@@ -61,6 +61,10 @@ interface OverlayProps {
   clearChat: () => void
   updateSettings: (settings: Partial<Settings>) => void
   onOpenSettings: () => void
+  // Open Settings at the model downloads
+  onOpenModels?: () => void
+  // Look for a usable model again, after connectionError
+  checkConnection?: () => Promise<boolean>
   onOpenHelp: () => void
 }
 
@@ -84,6 +88,8 @@ export function Overlay({
   clearChat,
   updateSettings,
   onOpenSettings,
+  onOpenModels = onOpenSettings,
+  checkConnection,
   onOpenHelp,
 }: OverlayProps) {
   const [isSaving, setIsSaving] = useState(false)
@@ -369,7 +375,16 @@ export function Overlay({
             {showModelMenu && (
               <div className="absolute right-0 mt-1 w-44 max-h-64 overflow-y-auto popover rounded-lg z-50 py-1" role="menu" aria-label="Models">
                 {models.length === 0 && (
-                  <div className="px-3 py-2 text-callout text-ghost-text-muted">No models found</div>
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      setShowModelMenu(false)
+                      onOpenModels()
+                    }}
+                    className="w-full text-left px-3 py-1.5 text-callout text-ghost-accent hover:bg-ghost-fill-strong transition-colors"
+                  >
+                    Download a model…
+                  </button>
                 )}
                 {models.map(model => (
                   <button
@@ -512,13 +527,7 @@ export function Overlay({
                 Everything runs on this machine. No data leaves it.
               </p>
               {!isConnected && (
-                <div className="bg-ghost-error/20 text-ghost-error rounded-lg px-3 py-2 text-callout">
-                  {connectionError ? (
-                    connectionError
-                  ) : (
-                    'No model downloaded yet. Download Gemma 4 in Settings > Built-in engine.'
-                  )}
-                </div>
+                <ModelNotice error={connectionError} onDownload={onOpenModels} onRetry={checkConnection} />
               )}
               <div className="mt-3 space-y-1.5 text-subhead text-ghost-text-tertiary w-full max-w-[220px]">
                 <div className="flex justify-between">
@@ -611,6 +620,53 @@ export function Overlay({
         isStreaming={isStreaming}
         isConnected={isConnected}
       />
+    </div>
+  )
+}
+
+// Welcome screen without a usable model: the button that fixes it. A missing
+// model is a step to take, not a failure; only a real error is red.
+function ModelNotice({ error, onDownload, onRetry }: {
+  error: string | null
+  onDownload: () => void
+  onRetry?: () => Promise<boolean>
+}) {
+  const [checking, setChecking] = useState(false)
+  const retry = async () => {
+    if (!onRetry) return
+    setChecking(true)
+    try {
+      await onRetry()
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  if (error) {
+    return (
+      <div className="bg-ghost-error/20 rounded-lg px-3 py-2 text-callout flex flex-col items-center gap-1.5">
+        <p className="text-ghost-error" role="alert">{error}</p>
+        {onRetry && (
+          <button
+            onClick={retry}
+            disabled={checking}
+            className="px-2.5 py-0.5 rounded-full bg-ghost-fill-strong text-ghost-text hover:bg-ghost-fill transition-colors disabled:opacity-40 no-drag"
+          >
+            {checking ? 'Checking...' : 'Try again'}
+          </button>
+        )}
+      </div>
+    )
+  }
+  return (
+    <div className="bg-ghost-fill border border-ghost-border rounded-xl px-4 py-3 text-callout flex flex-col items-center gap-2 max-w-[300px]">
+      <p className="text-ghost-text">No model downloaded yet. Ghost AI needs one to answer.</p>
+      <button
+        onClick={onDownload}
+        className="px-3 py-1 rounded-full bg-ghost-accent hover:bg-ghost-accent-hover text-body text-white transition-colors no-drag"
+      >
+        Download a model
+      </button>
     </div>
   )
 }

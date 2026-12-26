@@ -9,7 +9,8 @@ import { HistoryPanel } from './components/HistoryPanel'
 import { useGhostAI } from './hooks/useGhostAI'
 import { formatAccelerator, isMacPlatform } from './lib/shortcuts'
 
-type View = 'overlay' | 'settings' | 'help' | 'compact' | 'onboarding' | 'documents' | 'history'
+// 'models' is Settings scrolled to the model downloads
+type View = 'overlay' | 'settings' | 'models' | 'help' | 'compact' | 'onboarding' | 'documents' | 'history'
 
 export default function App() {
   const [view, setView] = useState<View>('overlay')
@@ -70,6 +71,7 @@ export default function App() {
         <Overlay
           {...ghostAI}
           onOpenSettings={() => setView('settings')}
+          onOpenModels={() => setView('models')}
           onOpenHelp={() => setView('help')}
           onCompact={toggleCompact}
           onOpenDocuments={() => setView('documents')}
@@ -106,13 +108,14 @@ export default function App() {
           onBack={() => setView('overlay')}
         />
       )}
-      {view === 'settings' && (
+      {(view === 'settings' || view === 'models') && (
         <SettingsPanel
           settings={settings}
           models={ghostAI.models}
           onUpdateSettings={updateSettings}
           onBack={() => setView('overlay')}
           onRefreshModels={ghostAI.fetchModels}
+          showModels={view === 'models'}
           shortcutErrors={ghostAI.shortcutErrors}
         />
       )}

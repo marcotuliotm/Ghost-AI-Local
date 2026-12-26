@@ -131,7 +131,7 @@ The UI is React + TypeScript in the system WebView; the backend is Rust (Tauri 2
 
 ## Troubleshooting
 
-**"No model downloaded yet"** — Settings > Built-in engine > **Download** a Gemma 4 model, then **Use**.
+**"No model downloaded yet"** — click **Download a model** (it opens Settings > Built-in engine) and **Download** a Gemma 4 model.
 
 **No system audio** — enable Ghost AI (or your terminal, in development) under **Screen Recording**, then quit and reopen the app.
 
