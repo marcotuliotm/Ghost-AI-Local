@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { useWhisper } from '../hooks/useWhisper'
-import { useNativeAudioGraph, type AudioSource, type NativeSegment } from '../hooks/useNativeAudioGraph'
+import { permissionForError, useNativeAudioGraph, type AudioSource, type NativeSegment } from '../hooks/useNativeAudioGraph'
 import { useDiarization } from '../hooks/useDiarization'
 import { useAutoSend } from '../hooks/useAutoSend'
 import { useConfirmClick } from '../hooks/useConfirmClick'
@@ -232,6 +232,16 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
     })
   }, [whisperStatus, audioSource, graph.start, resetTranscript, setErrorMsg])
 
+  // Another source is a way out of an error (no Screen Recording: use the
+  // mic), so the old source's message goes away with it
+  const handleSource = useCallback((source: AudioSource) => {
+    setAudioSource(source)
+    if (status === 'error' && source !== audioSource) {
+      setErrorMsg('')
+      graph.finish()
+    }
+  }, [status, audioSource, setErrorMsg, graph.finish])
+
   const handleStop = useCallback(async () => {
     // Resolves once Rust transcribed the phrase in progress and its queue
     await graph.stop()
@@ -343,6 +353,10 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   const whisperModelInfo = WHISPER_MODELS.find(m => m.id === settings.whisperModel)
   const whisperLoading = whisperStatus === 'loading'
   const hasTranscript = segments.length > 0
+  // A recording can start (a failed one can be tried again)
+  const notRecording = status === 'idle' || status === 'error'
+  const captureError = status === 'error' || status === 'listening' ? errorMsg : ''
+  const missingPermission = permissionForError(captureError)
   const hearsOtherSide = audioSource !== 'mic'
 
   const sourceLabels: Record<AudioSource, string> = {
@@ -439,13 +453,13 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
 
       {/* Source selector + main controls */}
       <div className="flex items-center gap-2">
-        {/* Audio source toggle (only when idle) — macOS segmented control style */}
-        {status === 'idle' && whisperReady && (
+        {/* Audio source toggle (not while recording) — macOS segmented control style */}
+        {notRecording && whisperReady && (
           <div className="flex gap-0.5 p-0.5 rounded-full bg-ghost-fill">
             {(['mic', 'system', 'both'] as AudioSource[]).map((src) => (
               <button
                 key={src}
-                onClick={() => setAudioSource(src)}
+                onClick={() => handleSource(src)}
                 className={`px-2.5 py-0.5 text-subhead rounded-full transition-all ${
                   audioSource === src
                     ? 'bg-ghost-surface text-ghost-text shadow-sm font-medium'
@@ -460,7 +474,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
         )}
 
         {/* Speakers (diarization) toggle */}
-        {whisperReady && (status === 'idle' || status === 'listening') && (
+        {whisperReady && (notRecording || status === 'listening') && (
           <button
             onClick={() => setDiarize(d => !d)}
             className={`px-1.5 py-0.5 rounded-full text-footnote transition-colors ${
@@ -549,10 +563,6 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
           </span>
         )}
 
-        {(status === 'error' || status === 'listening') && errorMsg && !recordArmed && (
-          <span className="text-subhead text-ghost-warning truncate flex-1">{errorMsg}</span>
-        )}
-
         {status === 'requesting' && (
           <span className="text-subhead text-ghost-text-muted animate-pulse">Requesting access...</span>
         )}
@@ -612,6 +622,23 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
           </div>
         )}
       </div>
+
+      {/* Capture error: the whole message (it says what to do) on its own line */}
+      {captureError && (
+        <div className="flex items-start gap-2 animate-fade-in">
+          <p role="alert" className="min-w-0 flex-1 break-words text-subhead text-amber-700 dark:text-amber-300">
+            {captureError}
+          </p>
+          {missingPermission && (
+            <button
+              onClick={() => window.ghostAPI.openPrivacySettings(missingPermission)}
+              className="shrink-0 text-subhead text-ghost-accent hover:underline"
+            >
+              Open System Settings
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Transcript display — drag the bottom edge to resize vertically */}
       {(hasTranscript || status === 'listening') && (
