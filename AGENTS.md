@@ -82,7 +82,7 @@ Ghost-AI-Local/
 │   ├── src/macos.rs          # NSWindow calls, pointer, permissions, ScreenCaptureKit screenshot
 │   ├── src/engine.rs, gemma.rs, models.rs   # In-process Gemma 4, prompt format/reasoning parser, catalog + downloads
 │   ├── src/capture.rs, segmenter.rs, listen.rs, whisper.rs, speaker.rs, diarize.rs # Audio → phrases → text → speaker / echo / question
-│   ├── src/vault.rs, settings.rs, legacy.rs, docs.rs, documents.rs, markdown.rs, navigation.rs, screen.rs, geometry.rs
+│   ├── src/vault.rs, settings.rs, legacy.rs, docs.rs, pdf.rs, documents.rs, markdown.rs, navigation.rs, screen.rs, geometry.rs
 │   ├── src/bin/listen.rs, bench.rs # Headless checks (capture + Whisper + speakers; Gemma benchmark)
 │   ├── whisper.cpp/          # Vendored whisper.cpp + C shim
 │   ├── build.rs              # whisper.cpp against llama.cpp's ggml; macOS link fixes (Swift libs, libclang_rt)
@@ -104,6 +104,7 @@ npm run build      # tsc + vite build (the UI into dist/) — run by `tauri buil
 npm run dist       # tauri build: .app + .dmg in src-tauri/target/release/bundle/ (dist:mac is an alias)
 npm test           # Vitest (UI and TS logic)
 cd src-tauri && cargo test --release --lib   # Rust unit tests
+cd src-tauri && cargo test --release --test pdf_worker   # PDF worker (needs dist/: npm run build first)
 ```
 
 macOS needs Node 22, Rust, the Xcode Command Line Tools and `cmake`; the first Rust build compiles llama.cpp and whisper.cpp (a few minutes). If `tauri dev` fails with "failed to run 'cargo metadata'", Rust isn't on the PATH: `source "$HOME/.cargo/env"`. On Linux the app builds and runs (WebKitGTK, CPU only) without system-audio capture or screenshots — useful for tests under Xvfb.
@@ -257,7 +258,9 @@ The only model source. Settings > "Built-in engine (llama.cpp)" (and the onboard
 **In process:** llama.cpp is compiled into the app (`llama-cpp-2`, Metal + `mtmd` on macOS); `engine.rs` has one thread own the loaded model, serves requests one at a time, reuses the cached prompt prefix (follow-ups start almost at once), reloads when the file or the window changes and unloads after 10 minutes idle (`IDLE_UNLOAD`). `gemma.rs` formats Gemma 4's prompt (checked against the official template; control markers such as `<|turn>` inside a message, document or transcript are escaped, so they can't open a system turn) and splits reasoning from the answer. Images go through `mtmd` with the vision projector. Sampling: temperature 1, top_k 64, top_p 0.95. (The Electron app couldn't do this: Electron's `malloc` is Chromium's PartitionAlloc, which aborts on llama.cpp's multi-GB buffers, so it ran a separate `llama-server`.)
 
 ### Documents (local retrieval)
-The user adds files in the Documents panel (title-bar paperclip). `docs_add` (`docs.rs`) reads them in Rust — PDF text via `pdf-extract`, .txt/.md as UTF-8; ≤15 MB, scanned PDFs without text are rejected — and `DocumentStore` (`src-tauri/src/documents.rs`) splits them with `chunk_text` (~600-char excerpts; Markdown headings are hard boundaries and each excerpt is prefixed with its section title, so an excerpt stays on one topic) and saves `<app data>/documents/index.json` (written atomically, mode 0600 in a 0700 folder, and encrypted with AES-256-GCM using the same Keychain key as the sessions, `vault::seal`; an index that can't be decrypted is never overwritten; older plain-text indexes are encrypted as soon as they load with a key; without a key — no key store, or Keychain access denied — nothing is written: added documents work until the app quits and the panel says so; older indexes with embeddings load fine, the embeddings are dropped on the next save). Search is keyword-only: no embedding model, nothing leaves the app.
+The user adds files in the Documents panel (title-bar paperclip). `docs_add` (`docs.rs`) reads them in Rust — PDF text via `pdf-extract` in a worker process (see below), .txt/.md as UTF-8; ≤15 MB, scanned PDFs without text are rejected — and `DocumentStore` (`src-tauri/src/documents.rs`) splits them with `chunk_text` (~600-char excerpts; Markdown headings are hard boundaries and each excerpt is prefixed with its section title, so an excerpt stays on one topic) and saves `<app data>/documents/index.json` (written atomically, mode 0600 in a 0700 folder, and encrypted with AES-256-GCM using the same Keychain key as the sessions, `vault::seal`; an index that can't be decrypted is never overwritten; older plain-text indexes are encrypted as soon as they load with a key; without a key — no key store, or Keychain access denied — nothing is written: added documents work until the app quits and the panel says so; older indexes with embeddings load fine, the embeddings are dropped on the next save). Search is keyword-only: no embedding model, nothing leaves the app.
+
+**PDFs are read in a separate process** (`pdf.rs`): PDFs come from other people, and the parser can overflow the stack (an abort `catch_unwind` can't catch) or inflate a few MB into many GB. `docs::read` starts the app's own executable with `pdf::WORKER_ARG`; `main` sees it before creating any window or state, reads the PDF from stdin, writes the text to stdout and exits. The worker stops itself above 1 GB of memory or 60 s. Never call `pdf_extract` elsewhere (checked by `pdfIsolation.test.ts`).
 
 On every non-standalone request `useGhostAI` calls `docsSearch` with the message plus the recent transcript tail and the documents' token share. **When all enabled documents fit in that share** (a CV plus a job description, typically) they are sent in full, in document order — a conversational question ("why are you a good fit?") often shares no words with a CV, so ranking would drop exactly what's needed. Otherwise excerpts are ranked in Rust (`rank_chunks`): BM25 over stopword-filtered, accent-free, plural-stripped tokens (EN/PT/ES), scores normalized by the best one; near-duplicates of a better-ranked excerpt (word overlap ≥ 85%) are skipped so repeated text can't crowd out the rest. The top excerpts that fit `DOCUMENTS_SHARE` (25%) of the prompt budget go in as a system message (labeled by file name, "don't invent beyond them") before the chat history is fitted, and the reply records `sources`. Meeting notes (standalone) skip documents. A failed search never blocks the reply. Documents can be turned off without being removed.
 
@@ -412,7 +415,7 @@ Defaults (all configurable in Settings > Shortcuts; see "Configurable global sho
 
 ## Testing
 
-The project has a Vitest test suite (`npm test`). Currently **517 tests** across 41 test files under `src/__tests__/`.
+The project has a Vitest test suite (`npm test`). Currently **557 tests** across 46 test files under `src/__tests__/`.
 
 ### Running tests
 
@@ -420,6 +423,7 @@ The project has a Vitest test suite (`npm test`). Currently **517 tests** across
 npm test             # Run once
 npm run test:watch   # Watch mode
 cd src-tauri && cargo test --release --lib   # Rust unit tests
+cd src-tauri && cargo test --release --test pdf_worker   # PDF worker (needs dist/)
 ```
 
 Some Rust tests use real models when env vars point at them (e.g. `GHOST_SPEAKER_MODEL` / `GHOST_SPEAKER_WAVS` in `speaker.rs`) and skip otherwise. The app also runs on Linux under Xvfb (WebKitGTK, CPU only, no system audio or screenshots) for end-to-end checks; `src-tauri/src/bin/listen.rs` and `bench.rs` test capture/Whisper/speakers and Gemma without a window.
@@ -442,7 +446,7 @@ Some Rust tests use real models when env vars point at them (e.g. `GHOST_SPEAKER
 - The UI runs under a CSP whose `connect-src` allows only Tauri's IPC (see "Content-Security-Policy"); Rust connects only to huggingface.co (`models.rs`)
 - The overlay is hidden from screen sharing by default (window content protection)
 - Settings (incl. prompts) are stored only locally in `<app data>/settings.json` (0600, folder 0700, ≤1 MB); `whisper_load` only accepts model ids from `WHISPER_MODELS`
-- Documents and their index stay in `<app data>/documents/` and are searched in the app
+- Documents and their index stay in `<app data>/documents/` and are searched in the app; PDFs are parsed in a worker process with memory and time limits (`pdf.rs`)
 - Session history is opt-in (`saveSessions` default false), stays in `<app data>/sessions/` encrypted (AES-256-GCM, key in the Keychain), and never stores screenshots; the Electron sessions' Keychain password is read only when the user clicks Import
 - Tauri capabilities (`src-tauri/capabilities/`) grant the UI only the core APIs and the app's own commands; file access goes through those commands (dialogs, app-data files), never a general filesystem API
 - `package.json` has `"private": true` to prevent accidental npm publish
