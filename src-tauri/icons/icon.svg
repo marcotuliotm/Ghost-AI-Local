@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#3D9BFF"/>
+      <stop offset="0.5" stop-color="#1F5FE8"/>
+      <stop offset="1" stop-color="#2A2A9E"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.6" stop-color="#F1F6FF"/>
+      <stop offset="1" stop-color="#B9D3FF"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="0.4" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.1"/>
+    </linearGradient>
+  </defs>
+  <!-- macOS icon grid: 824 px rounded square inside 1024 -->
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  <rect x="103" y="103" width="818" height="818" rx="183" fill="none" stroke="url(#rim)" stroke-width="6"/>
+  <!-- Ghost that is also a speech bubble: the hem ends in the bubble's tail -->
+  <path fill="url(#body)" d="M282 482 C282 344 380 240 506 240 C632 240 730 344 730 482 V636
+    C730 704 752 744 798 768 C738 796 672 784 632 740
+    C602 788 536 788 506 740 C476 788 410 788 380 740
+    C350 790 282 786 282 706 Z"/>
+  <!-- Eyes: two bars of a sound wave -->
+  <rect x="408" y="412" width="60" height="148" rx="30" fill="#1B2A78"/>
+  <rect x="544" y="412" width="60" height="148" rx="30" fill="#1B2A78"/>
+</svg>
