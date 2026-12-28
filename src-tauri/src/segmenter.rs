@@ -2,16 +2,22 @@
 //! Electron app, which this replaced).
 //!
 //! Audio is fed in arbitrary-sized blocks and analysed in 20 ms frames. A frame
-//! is speech when its RMS is well above an adaptive noise floor. A segment
+//! is speech when its RMS is well above the noise floor: the quietest stretch
+//! of the last few seconds. Speech always dips between words, so the floor
+//! follows the background (fan, music under a newscast) and never the voice;
+//! an average would climb during long speech and drop the rest of it. A segment
 //! opens on speech (with a short pre-roll so word onsets aren't clipped) and
 //! closes after ~700 ms of silence, or at the maximum length — then it is cut
 //! at the quietest frame of the last second and the rest carries over.
 
+use std::collections::VecDeque;
+
 const MIN_RMS: f32 = 0.002;
-const START_FACTOR: f32 = 3.0;
-const CONTINUE_FACTOR: f32 = 2.0;
-const FLOOR_RISE: f32 = 0.001;
-const FLOOR_FALL: f32 = 0.05;
+const START_FACTOR: f32 = 2.0;
+const CONTINUE_FACTOR: f32 = 1.5;
+/// The noise floor is the lowest level (over `LEVEL_MS`) heard in `FLOOR_MS`
+const LEVEL_MS: u32 = 100;
+const FLOOR_MS: u32 = 5000;
 
 pub struct SpeechSegmenter {
     frame_size: usize,
@@ -21,7 +27,13 @@ pub struct SpeechSegmenter {
     pre_roll_frames: usize,
     max_frames: usize,
 
-    noise_floor: f32,
+    level_frames: usize,
+    floor_frames: usize,
+
+    /// RMS of the last `level_frames` frames
+    recent_rms: VecDeque<f32>,
+    /// Their averages over the last `floor_frames` frames
+    levels: VecDeque<f32>,
     pending: Vec<f32>,
     pre_roll: Vec<Vec<f32>>,
     frames: Vec<Vec<f32>>,
@@ -43,7 +55,10 @@ impl SpeechSegmenter {
             min_speech_frames: frames_for(250),
             pre_roll_frames: frames_for(200),
             max_frames: 0,
-            noise_floor: 0.0,
+            level_frames: frames_for(LEVEL_MS),
+            floor_frames: frames_for(FLOOR_MS),
+            recent_rms: VecDeque::new(),
+            levels: VecDeque::new(),
             pending: Vec::new(),
             pre_roll: Vec::new(),
             frames: Vec::new(),
@@ -97,12 +112,34 @@ impl SpeechSegmenter {
         self.close(n, true)
     }
 
+    /// 0 until `FLOOR_MS` were heard: a recording can start mid-sentence, when
+    /// the only level known is the voice itself
+    fn noise_floor(&self) -> f32 {
+        if self.levels.len() < self.floor_frames {
+            return 0.0;
+        }
+        self.levels.iter().copied().reduce(f32::min).unwrap_or(0.0)
+    }
+
+    fn track_level(&mut self, rms: f32) {
+        self.recent_rms.push_back(rms);
+        if self.recent_rms.len() > self.level_frames {
+            self.recent_rms.pop_front();
+        }
+        if self.recent_rms.len() < self.level_frames {
+            return;
+        }
+        self.levels.push_back(self.recent_rms.iter().sum::<f32>() / self.level_frames as f32);
+        if self.levels.len() > self.floor_frames {
+            self.levels.pop_front();
+        }
+    }
+
     fn process_frame(&mut self, frame: Vec<f32>) -> Option<Vec<f32>> {
         let rms = (frame.iter().map(|x| x * x).sum::<f32>() / frame.len() as f32).sqrt();
         let factor = if self.in_segment { CONTINUE_FACTOR } else { START_FACTOR };
-        let is_speech = rms > MIN_RMS.max(self.noise_floor * factor);
-        let rate = if is_speech { FLOOR_RISE } else { FLOOR_FALL };
-        self.noise_floor += (rms - self.noise_floor) * rate;
+        let is_speech = rms > MIN_RMS.max(self.noise_floor() * factor);
+        self.track_level(rms);
 
         if !self.in_segment {
             if !is_speech {
@@ -153,7 +190,7 @@ impl SpeechSegmenter {
         let seg = self.close(cut, false);
         self.in_segment = true;
         self.frames = carry_frames;
-        let threshold = MIN_RMS.max(self.noise_floor * CONTINUE_FACTOR);
+        let threshold = MIN_RMS.max(self.noise_floor() * CONTINUE_FACTOR);
         self.speech_frames = carry_rms.iter().filter(|r| **r > threshold).count();
         self.frame_rms = carry_rms;
         self.silent_run = 0;
@@ -166,11 +203,13 @@ impl SpeechSegmenter {
         let enough = self.speech_frames >= self.min_speech_frames;
         if reset {
             self.in_segment = false;
+            // the end of the pause is the next phrase's pre-roll
+            let tail = self.frames.split_off(keep);
+            self.pre_roll = tail[tail.len().saturating_sub(self.pre_roll_frames)..].to_vec();
             self.frames.clear();
             self.frame_rms.clear();
             self.speech_frames = 0;
             self.silent_run = 0;
-            self.pre_roll.clear();
         }
         (enough && !out.is_empty()).then_some(out)
     }
@@ -218,13 +257,63 @@ mod tests {
     #[test]
     fn cuts_long_speech_at_the_max_length() {
         let mut s = SpeechSegmenter::new(SR, 3.0);
-        let segs = s.push(&tone(7000, 0.2));
+        let segs = s.push(&talk(7, 0.2, 0.0));
         assert_eq!(segs.len(), 2);
         for seg in &segs {
             assert!(seg.len() as f32 / SR as f32 <= 3.01);
         }
         // the remainder comes out on Stop
         assert!(s.flush().is_some());
+    }
+
+    /// Words of ~400 ms with short dips between them (no phrase pause), over a
+    /// steady background; `amp`/`bed` are peak amplitudes
+    fn talk(seconds: u32, amp: f32, bed: f32) -> Vec<f32> {
+        (0..SR * seconds)
+            .map(|i| {
+                let voice = if i % (SR / 2) < SR * 2 / 5 { amp * (i as f32 * 0.07).sin() } else { 0.0 };
+                voice + bed * (i as f32 * 0.11).sin()
+            })
+            .collect()
+    }
+
+    fn kept_seconds(audio: &[f32]) -> f32 {
+        let mut s = SpeechSegmenter::new(SR, 10.0);
+        let mut n: usize = s.push(audio).iter().map(Vec::len).sum();
+        n += s.flush().map_or(0, |seg| seg.len());
+        n as f32 / SR as f32
+    }
+
+    #[test]
+    fn keeps_long_speech_whole_over_a_background() {
+        for bed in [0.0, 0.02, 0.08] {
+            let kept = kept_seconds(&talk(60, 0.2, bed));
+            assert!(kept > 58.0, "bed {bed}: kept {kept} s of 60");
+        }
+    }
+
+    #[test]
+    fn keeps_quiet_words_after_loud_ones() {
+        let mut audio = talk(20, 0.3, 0.005);
+        audio.extend(talk(20, 0.05, 0.005));
+        let kept = kept_seconds(&audio);
+        assert!(kept > 38.0, "kept {kept} s of 40");
+    }
+
+    #[test]
+    fn keeps_a_recording_that_starts_mid_sentence() {
+        let kept = kept_seconds(&talk(4, 0.2, 0.02));
+        assert!(kept > 3.8, "kept {kept} s of 4");
+    }
+
+    #[test]
+    fn a_steady_background_alone_is_not_speech() {
+        let mut s = SpeechSegmenter::new(SR, 10.0);
+        // it opens a phrase at first (nothing to compare with yet), then stops
+        s.push(&talk(7, 0.0, 0.05));
+        assert!(!s.is_speaking());
+        assert!(s.push(&talk(30, 0.0, 0.05)).is_empty());
+        assert!(!s.is_speaking());
     }
 
     #[test]

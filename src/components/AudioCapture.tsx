@@ -16,7 +16,7 @@ import {
   type TranscriptSegment,
 } from '../lib/transcript'
 import { transcriptTail } from '../lib/context'
-import { DEFAULT_TRANSCRIPTION_LANGUAGE, DEFAULT_WHISPER_MODEL, formatModelSize, WHISPER_MODELS } from '../lib/whisper'
+import { DEFAULT_TRANSCRIPTION_LANGUAGE, DEFAULT_WHISPER_MODEL, formatModelSize, isTranscriptionLanguage, languageLabel, WHISPER_MODELS } from '../lib/whisper'
 import { fileStamp, suggestFilename } from '../lib/filename'
 
 interface AudioCaptureProps {
@@ -169,7 +169,8 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
     whisperModel: settings.whisperModel ?? DEFAULT_WHISPER_MODEL,
     language: settings.transcriptionLanguage ?? DEFAULT_TRANSCRIPTION_LANGUAGE,
   })
-  const { status, errorMsg, setErrorMsg, audioLevel, duration } = graph
+  const transcriptionLanguage = settings.transcriptionLanguage ?? DEFAULT_TRANSCRIPTION_LANGUAGE
+  const { status, errorMsg, setErrorMsg, audioLevel, duration, otherLanguage } = graph
 
   const autoSend = useAutoSend(status === 'listening', () => lastTranscriptRef.current, delta => onTranscriptionRef.current(delta))
   const { enabled: autoSendOn, setEnabled: setAutoSend, intervalSec: autoSendInterval, changeInterval, markSent: markAutoSent } = autoSend
@@ -405,6 +406,15 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
       {needsReload && isCapturing && (
         <div className="text-subhead text-ghost-warning">
           The new Whisper model will load when you stop recording.
+        </div>
+      )}
+
+      {/* Whisper translates and skips sentences when told the wrong language */}
+      {otherLanguage && transcriptionLanguage !== 'auto' && transcriptionLanguage !== otherLanguage && (
+        <div role="status" className="text-subhead text-ghost-warning">
+          This sounds like {languageLabel(otherLanguage)}, but transcription is set to {languageLabel(transcriptionLanguage)}, so
+          parts will be missing or wrong. In Settings &gt; Transcription, set Language
+          to {isTranscriptionLanguage(otherLanguage) ? languageLabel(otherLanguage) : 'Auto-detect'}, then record again.
         </div>
       )}
 

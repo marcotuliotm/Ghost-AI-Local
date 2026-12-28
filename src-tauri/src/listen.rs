@@ -16,12 +16,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::segmenter::SpeechSegmenter;
 use crate::speaker::SpeakerSlot;
-use crate::whisper::{is_hallucination, Transcriber};
+use crate::whisper::{is_hallucination, HeardLanguage, Transcriber};
 
 pub const SAMPLE_RATE: u32 = 16_000;
 const MAX_QUEUED: usize = 30;
 /// Same silence check the Electron app runs before Whisper
 const MIN_SEGMENT_RMS: f32 = 0.002;
+/// Shorter phrases say too little about their language
+const LANGUAGE_CHECK_MIN_SAMPLES: usize = 3 * SAMPLE_RATE as usize;
+const LANGUAGE_CHECK_MIN_PROBABILITY: f32 = 0.8;
+/// Phrases in a row that must agree on another language before warning
+const OTHER_LANGUAGE_PHRASES: usize = 2;
+/// Phrases in the chosen language after which it is taken as right
+const SAME_LANGUAGE_PHRASES: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -66,6 +73,9 @@ pub enum ListenEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         retract: Option<String>,
     },
+    /// The audio is in another language than the chosen one: Whisper then
+    /// translates loosely and skips sentences. Once per recording.
+    Language { detected: String },
     /// A segment was dropped (queue full) or filtered
     Skipped { channel: Channel, reason: String },
     Error { message: String },
@@ -183,6 +193,47 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// Compares the language heard in the first phrases of a recording with the one
+/// the user chose. It costs an encoder run per phrase, so it stops as soon as
+/// either is clear.
+#[derive(Default)]
+struct LanguageCheck {
+    done: bool,
+    same: usize,
+    other: Option<(String, usize)>,
+}
+
+impl LanguageCheck {
+    /// Nothing to compare with on "auto"
+    fn new(language: &str) -> Self {
+        Self { done: language == "auto", ..Self::default() }
+    }
+
+    fn wants(&self, audio: &[f32]) -> bool {
+        !self.done && audio.len() >= LANGUAGE_CHECK_MIN_SAMPLES
+    }
+
+    /// The other language, once it is clear. `used`: code Whisper was told.
+    fn heard(&mut self, used: &str, heard: &HeardLanguage) -> Option<String> {
+        if heard.probability < LANGUAGE_CHECK_MIN_PROBABILITY {
+            return None;
+        }
+        if heard.code == used {
+            self.other = None;
+            self.same += 1;
+            self.done = self.same >= SAME_LANGUAGE_PHRASES;
+            return None;
+        }
+        let count = match &self.other {
+            Some((name, n)) if *name == heard.name => n + 1,
+            _ => 1,
+        };
+        self.other = Some((heard.name.clone(), count));
+        self.done = count >= OTHER_LANGUAGE_PHRASES;
+        self.done.then(|| heard.name.clone())
+    }
+}
+
 fn transcribe_loop(model: PathBuf, language: String, queue: Arc<Queue>, speaker: SpeakerSlot, sink: EventSink) {
     sink(ListenEvent::Loading);
     let started = Instant::now();
@@ -199,6 +250,7 @@ fn transcribe_loop(model: PathBuf, language: String, queue: Arc<Queue>, speaker:
             return;
         }
     };
+    let mut language_check = LanguageCheck::new(&language);
     sink(ListenEvent::Listening { model: transcriber.file.clone(), load_ms: started.elapsed().as_millis() });
 
     loop {
@@ -228,6 +280,7 @@ fn transcribe_loop(model: PathBuf, language: String, queue: Arc<Queue>, speaker:
             }
             Ok((text, lang)) => {
                 let transcribe_ms = t.elapsed().as_millis();
+                let used = lang.clone();
                 let embedding = if channel == Channel::System { embed(&speaker, &audio, &sink) } else { None };
                 sink(ListenEvent::Segment {
                     channel,
@@ -241,7 +294,13 @@ fn transcribe_loop(model: PathBuf, language: String, queue: Arc<Queue>, speaker:
                     speaker: None,
                     question: false,
                     retract: None,
-                })
+                });
+                if language_check.wants(&audio) {
+                    let heard = transcriber.heard_language();
+                    if let Some(detected) = heard.and_then(|h| language_check.heard(&used, &h)) {
+                        sink(ListenEvent::Language { detected });
+                    }
+                }
             }
             Err(message) => sink(ListenEvent::Error { message }),
         }
@@ -258,5 +317,41 @@ fn embed(speaker: &SpeakerSlot, audio: &[f32], sink: &EventSink) -> Option<Vec<f
             sink(ListenEvent::Skipped { channel: Channel::System, reason: format!("speaker embedding failed: {message}") });
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn heard(code: &str, name: &str, probability: f32) -> HeardLanguage {
+        HeardLanguage { code: code.into(), name: name.into(), probability }
+    }
+
+    #[test]
+    fn warns_once_two_phrases_agree_on_another_language() {
+        let long = vec![0.0; LANGUAGE_CHECK_MIN_SAMPLES];
+        let mut c = LanguageCheck::new("english");
+        assert!(!c.wants(&long[1..]));
+        assert!(c.wants(&long));
+        assert_eq!(c.heard("en", &heard("pt", "portuguese", 0.95)), None);
+        assert_eq!(c.heard("en", &heard("pt", "portuguese", 0.5)), None);
+        assert_eq!(c.heard("en", &heard("pt", "portuguese", 0.9)), Some("portuguese".into()));
+        assert!(!c.wants(&long));
+    }
+
+    #[test]
+    fn stays_quiet_when_the_language_is_right_or_unclear() {
+        let long = vec![0.0; LANGUAGE_CHECK_MIN_SAMPLES];
+        assert!(!LanguageCheck::new("auto").wants(&long));
+        let mut c = LanguageCheck::new("english");
+        for h in [heard("pt", "portuguese", 0.9), heard("es", "spanish", 0.9), heard("en", "english", 0.9)] {
+            assert_eq!(c.heard("en", &h), None);
+        }
+        assert_eq!(c.heard("en", &heard("es", "spanish", 0.9)), None);
+        for _ in 0..2 {
+            assert_eq!(c.heard("en", &heard("en", "english", 0.99)), None);
+        }
+        assert!(!c.wants(&long));
     }
 }

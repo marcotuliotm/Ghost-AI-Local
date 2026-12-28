@@ -8,6 +8,7 @@
 #include "whisper.h"
 
 #include <cstring>
+#include <vector>
 
 extern "C" {
 
@@ -63,6 +64,20 @@ const char * ghost_whisper_segment_text(struct whisper_context * ctx, int i) {
 // Language detected or used for the last transcription ("en", "pt", …)
 const char * ghost_whisper_language(struct whisper_context * ctx) {
     return whisper_lang_str(whisper_full_lang_id(ctx));
+}
+
+// Language heard in the audio of the last transcription, whatever language it
+// was transcribed in: its English name ("portuguese"), or null on failure.
+// `code` gets "pt", `prob` how sure Whisper is (0-1). Runs the encoder again.
+const char * ghost_whisper_detect_language(struct whisper_context * ctx, int n_threads, const char ** code, float * prob) {
+    std::vector<float> probs(whisper_lang_max_id() + 1, 0.0f);
+    const int id = whisper_lang_auto_detect(ctx, 0, n_threads, probs.data());
+    if (id < 0) {
+        return nullptr;
+    }
+    *code = whisper_lang_str(id);
+    *prob = probs[id];
+    return whisper_lang_str_full(id);
 }
 
 void ghost_whisper_free(struct whisper_context * ctx) {

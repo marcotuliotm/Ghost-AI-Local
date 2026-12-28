@@ -67,6 +67,26 @@ describe('native audio pipeline (Tauri)', () => {
     expect(await screen.findByText('hello from the native pipeline')).toBeInTheDocument()
   })
 
+  it('warns when the audio is in another language than the chosen one', async () => {
+    const english = { ...props, settings: { ...props.settings, transcriptionLanguage: 'english' } }
+    const { rerender } = render(<AudioCapture {...english} />)
+    fireEvent.click(await screen.findByTitle(/Transcribe/))
+    await waitFor(() => expect(native.start).toHaveBeenCalled())
+    expect(screen.queryByText(/This sounds like/)).not.toBeInTheDocument()
+
+    act(() => native.emit({ type: 'language', detected: 'portuguese' }))
+    expect(await screen.findByText(/This sounds like Portuguese, but transcription is set to English/))
+      .toHaveTextContent('set Language to Portuguese')
+
+    // A language the UI doesn't list: Auto-detect covers it
+    act(() => native.emit({ type: 'language', detected: 'polish' }))
+    expect(await screen.findByText(/This sounds like Polish/)).toHaveTextContent('set Language to Auto-detect')
+
+    // Fixed in Settings
+    rerender(<AudioCapture {...english} settings={{ ...english.settings, transcriptionLanguage: 'auto' }} />)
+    expect(screen.queryByText(/This sounds like/)).not.toBeInTheDocument()
+  })
+
   it('shows native errors and waits for the native queue on Stop', async () => {
     render(<AudioCapture {...props} />)
     fireEvent.click(await screen.findByText('Mic'))

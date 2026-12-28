@@ -104,6 +104,7 @@ fn main() -> Result<(), String> {
             t.lock().unwrap().push(format!("{who}: {text}"));
         }
         ListenEvent::Skipped { channel, reason } => eprintln!("  ({} segment skipped: {reason})", label(channel)),
+        ListenEvent::Language { detected } => eprintln!("  (the audio sounds like {detected}: pass --lang)"),
         ListenEvent::Error { message } => eprintln!("Error: {message}"),
         ListenEvent::Level { .. } => {}
         ListenEvent::Stopped => {
