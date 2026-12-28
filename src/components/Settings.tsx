@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { Settings, ModelInfo, Preset } from '../types'
 import {
   createPreset,
@@ -42,6 +42,8 @@ interface SettingsPanelProps {
   onRefreshModels: () => Promise<ModelInfo[]>
   // Saved shortcuts the main process could not register (owned by another app)
   shortcutErrors?: ShortcutAction[]
+  // Open at the model downloads (from "Download a model" in the overlay)
+  showModels?: boolean
 }
 
 export function SettingsPanel({
@@ -51,12 +53,18 @@ export function SettingsPanel({
   onBack,
   onRefreshModels,
   shortcutErrors = [],
+  showModels = false,
 }: SettingsPanelProps) {
   const [localSettings, setLocalSettings] = useState(settings)
 
   useEffect(() => {
     setLocalSettings(settings)
   }, [settings])
+
+  const modelsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (showModels) modelsRef.current?.scrollIntoView({ block: 'start' })
+  }, [showModels])
 
   const selectedModelInfo = models.find(m => m.name === localSettings.selectedModel)
 
@@ -189,13 +197,15 @@ export function SettingsPanel({
         </Section>
 
         {/* Built-in engine (llama.cpp) */}
-        <Section title="Built-in engine (llama.cpp)">
-          <BuiltInModels
-            selectedModel={localSettings.selectedModel}
-            onUse={selectedModel => setLocalSettings(prev => ({ ...prev, selectedModel }))}
-            onChange={onRefreshModels}
-          />
-        </Section>
+        <div ref={modelsRef} className="scroll-mt-3">
+          <Section title="Built-in engine (llama.cpp)">
+            <BuiltInModels
+              selectedModel={localSettings.selectedModel}
+              onUse={selectedModel => setLocalSettings(prev => ({ ...prev, selectedModel }))}
+              onChange={onRefreshModels}
+            />
+          </Section>
+        </div>
 
         {/* Presets */}
         <Section title="Presets">
@@ -251,7 +261,7 @@ export function SettingsPanel({
                     const remaining = deletePreset(presets, activeId)
                     return { presets: remaining, activePresetId: remaining[0]?.id }
                   })}
-                  className={`${SMALL_BUTTON_CLASS} hover:text-ghost-error`}
+                  className={`${SMALL_BUTTON_CLASS} hover:text-ghost-error-text`}
                 >
                   Delete
                 </button>
@@ -322,7 +332,7 @@ export function SettingsPanel({
                   />
                   <button
                     onClick={() => editActivePreset({ quickActions: activePreset.quickActions.filter((_, j) => j !== i) })}
-                    className="p-1 rounded text-ghost-text-muted hover:text-ghost-error hover:bg-ghost-fill-strong transition-colors"
+                    className="p-1 rounded text-ghost-text-muted hover:text-ghost-error-text hover:bg-ghost-fill-strong transition-colors"
                     title="Remove quick action"
                     aria-label="Remove quick action"
                   >
@@ -540,7 +550,7 @@ export function SettingsPanel({
             Off by default. When on, each session's transcript, chat and meeting notes are kept on this machine, encrypted with a key in your system keychain, and can be searched in History. Screenshots are never kept.
           </p>
           <div className="bg-ghost-success/10 border border-ghost-success/20 rounded-lg p-3">
-            <p className="text-callout text-ghost-success leading-relaxed">
+            <p className="text-callout text-ghost-success-text leading-relaxed">
               Ghost AI is 100% local and anonymous. No data is sent to external servers.
               All conversations stay only on your machine.
               There is no telemetry, analytics, or tracking of any kind.

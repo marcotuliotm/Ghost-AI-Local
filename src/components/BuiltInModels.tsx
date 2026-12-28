@@ -58,14 +58,14 @@ export function BuiltInModels({ selectedModel, onUse, onChange, compact }: Built
             onClick={() => confirm(file.fileName, () => remove(file.fileName))}
             onBlur={disarm}
             className={armed
-              ? 'px-2 py-0.5 rounded-full text-callout bg-ghost-error/15 text-ghost-error ring-1 ring-ghost-error transition-colors'
+              ? 'px-2 py-0.5 rounded-full text-callout bg-ghost-error/15 text-ghost-error-text ring-1 ring-ghost-error transition-colors'
               : BUTTON_CLASS}
             title={armed ? `Frees ${formatBytes(file.size)}; downloading it again takes a while` : undefined}
           >
             {armed ? 'Click again to delete' : 'Delete'}
           </button>
         </div>
-        {errors[file.fileName] && <p className="text-callout text-ghost-error" role="alert">{errors[file.fileName]}</p>}
+        {errors[file.fileName] && <p className="text-callout text-ghost-error-text" role="alert">{errors[file.fileName]}</p>}
       </>
     )
   }
@@ -96,7 +96,7 @@ export function BuiltInModels({ selectedModel, onUse, onChange, compact }: Built
             ) : (
               <button onClick={() => download(model.id)} className={BUTTON_CLASS}>Download</button>
             )}
-            {errors[model.id] && <p className="text-callout text-ghost-error" role="alert">{errors[model.id]}</p>}
+            {errors[model.id] && <p className="text-callout text-ghost-error-text" role="alert">{errors[model.id]}</p>}
           </div>
         )
       })}
