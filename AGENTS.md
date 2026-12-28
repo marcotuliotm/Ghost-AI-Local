@@ -416,7 +416,7 @@ Defaults (all configurable in Settings > Shortcuts; see "Configurable global sho
 
 ## Testing
 
-The project has a Vitest test suite (`npm test`). Currently **557 tests** across 46 test files under `src/__tests__/`.
+The project has a Vitest test suite (`npm test`). Currently **573 tests** across 47 test files under `src/__tests__/`.
 
 ### Running tests
 
