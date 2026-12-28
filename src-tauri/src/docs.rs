@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::vault;
+use crate::{pdf, vault};
 
 /// Same limit as the Electron version (MAX_DOCUMENT_BYTES)
 pub const MAX_BYTES: u64 = 15 * 1024 * 1024;
@@ -43,10 +43,10 @@ pub fn read(path: &Path) -> ReadFile {
     }
     let Ok(bytes) = fs::read(path) else { return fail("Could not read the file") };
     let text = if ext == "pdf" {
-        // A malformed PDF must not take the app down
-        match std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem(&bytes)) {
-            Ok(Ok(text)) => text,
-            _ => return fail("Could not read this PDF"),
+        // In a separate process: a hostile PDF must not take the app down
+        match pdf::extract(&bytes) {
+            Ok(text) => text,
+            Err(e) => return fail(&e),
         }
     } else {
         String::from_utf8_lossy(&bytes).into_owned()
