@@ -192,7 +192,7 @@ function Step({ step, children }: { step: SetupStep; children: React.ReactNode }
 }
 
 function Hint({ children, error }: { children: React.ReactNode; error?: boolean }) {
-  return <p className={`text-callout leading-relaxed ${error ? 'text-ghost-error' : 'text-ghost-text-muted'}`}>{children}</p>
+  return <p className={`text-callout leading-relaxed ${error ? 'text-ghost-error-text' : 'text-ghost-text-muted'}`}>{children}</p>
 }
 
 function Action({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: React.ReactNode }) {

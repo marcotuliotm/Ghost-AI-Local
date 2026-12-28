@@ -61,14 +61,14 @@ export function ShortcutRecorder({ label, value, onChange, isMac, error }: Short
             recording
               ? 'bg-ghost-accent/20 text-ghost-accent ring-1 ring-ghost-accent/50'
               : error
-                ? 'bg-ghost-error/15 text-ghost-error'
+                ? 'bg-ghost-error/15 text-ghost-error-text'
                 : 'bg-ghost-fill-strong text-ghost-text hover:bg-ghost-fill'
           }`}
         >
           {recording ? 'Press keys...' : formatAccelerator(value, isMac)}
         </button>
         {(hint || error) && (
-          <span className={`text-footnote mt-0.5 ${hint ? 'text-ghost-text-muted' : 'text-ghost-error'}`}>{hint || error}</span>
+          <span className={`text-footnote mt-0.5 ${hint ? 'text-ghost-text-muted' : 'text-ghost-error-text'}`}>{hint || error}</span>
         )}
       </div>
     </div>
