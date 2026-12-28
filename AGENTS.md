@@ -33,6 +33,7 @@ Ghost-AI-Local/
 │   ├── platform/
 │   │   ├── tauri.ts          # GhostAPI over Tauri commands/events (everything runs in Rust)
 │   │   ├── localCopy.ts      # Cmd+C / Cmd+X of selected text through copy_text (stays on this Mac)
+│   │   ├── systemLookup.ts   # Blocks the WebView's context menu and Force Touch lookup (they can send text to Google/Apple)
 │   │   └── CropOverlay.tsx   # Crop selection page (window labeled "crop")
 │   ├── components/
 │   │   ├── Overlay.tsx       # Main UI: chat, quick actions, audio, save, welcome screen
@@ -83,7 +84,7 @@ Ghost-AI-Local/
 │   ├── src/macos.rs          # NSWindow calls, pointer, permissions, ScreenCaptureKit screenshot
 │   ├── src/engine.rs, gemma.rs, models.rs   # In-process Gemma 4, prompt format/reasoning parser, catalog + downloads
 │   ├── src/capture.rs, segmenter.rs, listen.rs, whisper.rs, speaker.rs, diarize.rs # Audio → phrases → text → speaker / echo / question
-│   ├── src/vault.rs, settings.rs, legacy.rs, docs.rs, documents.rs, markdown.rs, navigation.rs, screen.rs, geometry.rs
+│   ├── src/vault.rs, settings.rs, legacy.rs, docs.rs, pdf.rs, documents.rs, markdown.rs, navigation.rs, screen.rs, geometry.rs
 │   ├── src/bin/listen.rs, bench.rs # Headless checks (capture + Whisper + speakers; Gemma benchmark)
 │   ├── whisper.cpp/          # Vendored whisper.cpp + C shim
 │   ├── build.rs              # whisper.cpp against llama.cpp's ggml; macOS link fixes (Swift libs, libclang_rt)
@@ -105,6 +106,7 @@ npm run build      # tsc + vite build (the UI into dist/) — run by `tauri buil
 npm run dist       # tauri build: .app + .dmg in src-tauri/target/release/bundle/ (dist:mac is an alias)
 npm test           # Vitest (UI and TS logic)
 cd src-tauri && cargo test --release --lib   # Rust unit tests
+cd src-tauri && cargo test --release --test pdf_worker   # PDF worker (needs dist/: npm run build first)
 ```
 
 macOS needs Node 22, Rust, the Xcode Command Line Tools and `cmake`; the first Rust build compiles llama.cpp and whisper.cpp (a few minutes). If `tauri dev` fails with "failed to run 'cargo metadata'", Rust isn't on the PATH: `source "$HOME/.cargo/env"`. On Linux the app builds and runs (WebKitGTK, CPU only) without system-audio capture or screenshots — useful for tests under Xvfb.
@@ -258,7 +260,9 @@ The only model source. Settings > "Built-in engine (llama.cpp)" (and the onboard
 **In process:** llama.cpp is compiled into the app (`llama-cpp-2`, Metal + `mtmd` on macOS); `engine.rs` has one thread own the loaded model, serves requests one at a time, reuses the cached prompt prefix (follow-ups start almost at once), reloads when the file or the window changes and unloads after 10 minutes idle (`IDLE_UNLOAD`). `gemma.rs` formats Gemma 4's prompt (checked against the official template; control markers such as `<|turn>` inside a message, document or transcript are escaped, so they can't open a system turn) and splits reasoning from the answer. Images go through `mtmd` with the vision projector. Sampling: temperature 1, top_k 64, top_p 0.95. (The Electron app couldn't do this: Electron's `malloc` is Chromium's PartitionAlloc, which aborts on llama.cpp's multi-GB buffers, so it ran a separate `llama-server`.)
 
 ### Documents (local retrieval)
-The user adds files in the Documents panel (title-bar paperclip). `docs_add` (`docs.rs`) reads them in Rust — PDF text via `pdf-extract`, .txt/.md as UTF-8; ≤15 MB, scanned PDFs without text are rejected — and `DocumentStore` (`src-tauri/src/documents.rs`) splits them with `chunk_text` (~600-char excerpts; Markdown headings are hard boundaries and each excerpt is prefixed with its section title, so an excerpt stays on one topic) and saves `<app data>/documents/index.json` (written atomically, mode 0600 in a 0700 folder, and encrypted with AES-256-GCM using the same Keychain key as the sessions, `vault::seal`; an index that can't be decrypted is never overwritten; older plain-text indexes are encrypted as soon as they load with a key; without a key — no key store, or Keychain access denied — nothing is written: added documents work until the app quits and the panel says so; older indexes with embeddings load fine, the embeddings are dropped on the next save). Search is keyword-only: no embedding model, nothing leaves the app.
+The user adds files in the Documents panel (title-bar paperclip). `docs_add` (`docs.rs`) reads them in Rust — PDF text via `pdf-extract` in a worker process (see below), .txt/.md as UTF-8; ≤15 MB, scanned PDFs without text are rejected — and `DocumentStore` (`src-tauri/src/documents.rs`) splits them with `chunk_text` (~600-char excerpts; Markdown headings are hard boundaries and each excerpt is prefixed with its section title, so an excerpt stays on one topic) and saves `<app data>/documents/index.json` (written atomically, mode 0600 in a 0700 folder, and encrypted with AES-256-GCM using the same Keychain key as the sessions, `vault::seal`; an index that can't be decrypted is never overwritten; older plain-text indexes are encrypted as soon as they load with a key; without a key — no key store, or Keychain access denied — nothing is written: added documents work until the app quits and the panel says so; older indexes with embeddings load fine, the embeddings are dropped on the next save). Search is keyword-only: no embedding model, nothing leaves the app.
+
+**PDFs are read in a separate process** (`pdf.rs`): PDFs come from other people, and the parser can overflow the stack (an abort `catch_unwind` can't catch) or inflate a few MB into many GB. `docs::read` starts the app's own executable with `pdf::WORKER_ARG`; `main` sees it before creating any window or state, reads the PDF from stdin, writes the text to stdout and exits. The worker stops itself above 1 GB of memory or 60 s. Never call `pdf_extract` elsewhere (checked by `pdfIsolation.test.ts`).
 
 On every non-standalone request `useGhostAI` calls `docsSearch` with the message plus the recent transcript tail and the documents' token share. **When all enabled documents fit in that share** (a CV plus a job description, typically) they are sent in full, in document order — a conversational question ("why are you a good fit?") often shares no words with a CV, so ranking would drop exactly what's needed. Otherwise excerpts are ranked in Rust (`rank_chunks`): BM25 over stopword-filtered, accent-free, plural-stripped tokens (EN/PT/ES), scores normalized by the best one; near-duplicates of a better-ranked excerpt (word overlap ≥ 85%) are skipped so repeated text can't crowd out the rest. The top excerpts that fit `DOCUMENTS_SHARE` (25%) of the prompt budget go in as a system message (labeled by file name, "don't invent beyond them") before the chat history is fitted, and the reply records `sources`. Meeting notes (standalone) skip documents. A failed search never blocks the reply. Documents can be turned off without being removed.
 
@@ -319,7 +323,7 @@ The timer is an effect on `[enabled, recording, interval]`, so it stops during a
 `desktop.rs` builds the menu-bar tray (no Dock icon in the packaged app); its labels show the configured shortcuts and its Screenshot items run the same action as the shortcuts. The crop flow (`screenshot_crop`) captures the display under the pointer, opens the same app page in a second window labeled `crop` (`src/platform/CropOverlay.tsx`, background preview from `crop_preview` as JPEG to keep Retina captures small), hides the main window during selection, cuts the crop from the native-resolution image (`crop_finish`) and restores the window on finish. Screenshots use ScreenCaptureKit and need macOS 14+.
 
 ### Screen-sharing protection
-`settings.hideFromScreenShare` (default **on**) sets the window's content protection (`window_action` `contentProtection`) — also set when the window is created, so the overlay never flashes into a share. It hides the window from screen sharing, recordings and screenshots taken by other apps — and from Ghost AI's own screenshots (a plus: the overlay doesn't cover what's being analyzed). It also blanks the window for tools that capture it (e.g. UI automation screenshots); turn it off in Settings > Privacy when that's needed.
+`settings.hideFromScreenShare` (default **on**) sets content protection on every window of the app (`window_action` `contentProtection` → `desktop::set_hidden_from_capture`): the main window (also set when it is created, so the overlay never flashes into a share) and the screenshot crop overlay, which is built with the current setting — a full-screen overlay seen by the call would give Ghost AI away. A new window must follow the setting too (`captureProtection.test.ts`). It hides the window from screen sharing, recordings and screenshots taken by other apps — and from Ghost AI's own screenshots (a plus: the overlay doesn't cover what's being analyzed). It also blanks the window for tools that capture it (e.g. UI automation screenshots); turn it off in Settings > Privacy when that's needed.
 
 ### Configurable global shortcuts
 `settings.shortcuts` holds accelerators (Electron/Tauri syntax, e.g. `CommandOrControl+Shift+G`) (`src/lib/shortcuts.ts`: defaults, `isValidAccelerator` — at least one non-Shift modifier unless it's an F-key, `acceleratorFromKeyEvent` — uses `KeyboardEvent.code`, so Option doesn't turn G into ©, `formatAccelerator` for labels). The app registers the defaults at startup (`tauri-plugin-global-shortcut`, `desktop.rs`); once settings load, `useGhostAI` sends the stored ones via `shortcutsUpdate`, which re-registers everything and returns the actions that failed (when another app owns the combination) — Settings shows "In use by another app". Duplicates block Save. While a recorder is active, `shortcutsSuspend` unregisters them so pressing the old combination doesn't fire it. Labels in the Overlay, Help, ChatInput placeholder and tray all follow the setting.
@@ -334,6 +338,7 @@ The app reaches the internet for one thing only: **model downloads the user aske
 - No other HTTP client: `models.rs` is the only Rust file that may open a connection (checked by `networkPolicy.test.ts`).
 - Copied text stays on this Mac: `copy_text` writes the clipboard with `NSPasteboardContentsCurrentHostOnly` (`macos.rs` `copy_text_local`), so Universal Clipboard doesn't offer it to other devices. Cmd+C / Cmd+X on selected text go through it too (`src/platform/localCopy.ts`). Don't write the clipboard any other way (`localClipboard.test.ts`).
 - A navigation guard plugin (`main.rs` `navigation_guard`, `navigation::is_app_page`) keeps the windows on the app's own pages.
+- `src/platform/systemLookup.ts` turns off the WebView's context menu (Search with Google, Look Up, Translate, Share) and the Force Touch lookup, which can send on-screen text off the machine; only an empty text field keeps its menu (Paste). Don't re-enable the native menu: build one with the app's own items if one is needed.
 - `src/__tests__/networkPolicy.test.ts` fails if the CSP gains a network source, the capabilities gain a plugin permission, UI code calls `fetch`/`XMLHttpRequest`/`WebSocket`/`window.open`, or a Rust file other than `models.rs` uses an HTTP client or socket.
 
 ## Adding New Features
@@ -415,7 +420,7 @@ Defaults (all configurable in Settings > Shortcuts; see "Configurable global sho
 
 ## Testing
 
-The project has a Vitest test suite (`npm test`). Currently **517 tests** across 41 test files under `src/__tests__/`.
+The project has a Vitest test suite (`npm test`). Currently **573 tests** across 47 test files under `src/__tests__/`.
 
 ### Running tests
 
@@ -423,6 +428,7 @@ The project has a Vitest test suite (`npm test`). Currently **517 tests** across
 npm test             # Run once
 npm run test:watch   # Watch mode
 cd src-tauri && cargo test --release --lib   # Rust unit tests
+cd src-tauri && cargo test --release --test pdf_worker   # PDF worker (needs dist/)
 ```
 
 Some Rust tests use real models when env vars point at them (e.g. `GHOST_SPEAKER_MODEL` / `GHOST_SPEAKER_WAVS` in `speaker.rs`) and skip otherwise. The app also runs on Linux under Xvfb (WebKitGTK, CPU only, no system audio or screenshots) for end-to-end checks; `src-tauri/src/bin/listen.rs` and `bench.rs` test capture/Whisper/speakers and Gemma without a window.
@@ -443,9 +449,9 @@ Some Rust tests use real models when env vars point at them (e.g. `GHOST_SPEAKER
 - No secrets, API keys, tokens, or private data in the codebase
 - No external network calls except to `huggingface.co` (model downloads, only when the user clicks Download: Whisper, the speaker model, built-in Gemma 4 models and their image support). llama.cpp and whisper.cpp run in process and open no sockets
 - The UI runs under a CSP whose `connect-src` allows only Tauri's IPC (see "Content-Security-Policy"); Rust connects only to huggingface.co (`models.rs`)
-- The overlay is hidden from screen sharing by default (window content protection)
+- The overlay and the crop window are hidden from screen sharing by default (window content protection)
 - Settings (incl. prompts) are stored only locally in `<app data>/settings.json` (0600, folder 0700, ≤1 MB); `whisper_load` only accepts model ids from `WHISPER_MODELS`
-- Documents and their index stay in `<app data>/documents/` and are searched in the app
+- Documents and their index stay in `<app data>/documents/` and are searched in the app; PDFs are parsed in a worker process with memory and time limits (`pdf.rs`)
 - Session history is opt-in (`saveSessions` default false), stays in `<app data>/sessions/` encrypted (AES-256-GCM, key in the Keychain), and never stores screenshots; the Electron sessions' Keychain password is read only when the user clicks Import
 - Tauri capabilities (`src-tauri/capabilities/`) grant the UI only the core APIs and the app's own commands, per window: `build.rs` declares every command (`AppManifest::commands`), so Tauri checks each call against the window's capability. `main.json` grants the overlay its commands; `crop.json` grants the screenshot crop overlay only `crop_preview` and `crop_finish` (no core APIs, no sessions, documents, settings, audio or downloads). Checked by `src/__tests__/commandCapabilities.test.ts`; file access goes through those commands (dialogs, app-data files), never a general filesystem API
 - `package.json` has `"private": true` to prevent accidental npm publish
