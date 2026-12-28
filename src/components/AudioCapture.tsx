@@ -425,7 +425,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
 
       {/* Whisper translates and skips sentences when told the wrong language */}
       {otherLanguage && transcriptionLanguage !== 'auto' && transcriptionLanguage !== otherLanguage && (
-        <div role="status" className="text-subhead text-ghost-warning">
+        <div role="status" className="text-subhead text-ghost-warning-text">
           This sounds like {languageLabel(otherLanguage)}, but transcription is set to {languageLabel(transcriptionLanguage)}, so
           parts will be missing or wrong. In Settings &gt; Transcription, set Language
           to {isTranscriptionLanguage(otherLanguage) ? languageLabel(otherLanguage) : 'Auto-detect'}, then record again.
