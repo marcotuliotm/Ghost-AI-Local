@@ -32,6 +32,7 @@ Ghost-AI-Local/
 │   ├── types.ts              # All TypeScript interfaces (GhostAPI, Settings, ChatMessage, etc.)
 │   ├── platform/
 │   │   ├── tauri.ts          # GhostAPI over Tauri commands/events (everything runs in Rust)
+│   │   ├── systemLookup.ts   # Blocks the WebView's context menu and Force Touch lookup (they can send text to Google/Apple)
 │   │   └── CropOverlay.tsx   # Crop selection page (window labeled "crop")
 │   ├── components/
 │   │   ├── Overlay.tsx       # Main UI: chat, quick actions, audio, save, welcome screen
@@ -332,6 +333,7 @@ The app reaches the internet for one thing only: **model downloads the user aske
 - `whisper_load` / `speaker_load` never download unless called with `allowDownload: true`, which only a Download/Retry click passes. Nothing downloads at startup or on a settings change.
 - No other HTTP client: `models.rs` is the only Rust file that may open a connection (checked by `networkPolicy.test.ts`).
 - A navigation guard plugin (`main.rs` `navigation_guard`, `navigation::is_app_page`) keeps the windows on the app's own pages.
+- `src/platform/systemLookup.ts` turns off the WebView's context menu (Search with Google, Look Up, Translate, Share) and the Force Touch lookup, which can send on-screen text off the machine; only an empty text field keeps its menu (Paste). Don't re-enable the native menu: build one with the app's own items if one is needed.
 - `src/__tests__/networkPolicy.test.ts` fails if the CSP gains a network source, the capabilities grow, UI code calls `fetch`/`XMLHttpRequest`/`WebSocket`/`window.open`, or a Rust file other than `models.rs` uses an HTTP client or socket.
 
 ## Adding New Features
