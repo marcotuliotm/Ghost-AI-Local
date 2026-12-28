@@ -334,7 +334,7 @@ The app reaches the internet for one thing only: **model downloads the user aske
 - No other HTTP client: `models.rs` is the only Rust file that may open a connection (checked by `networkPolicy.test.ts`).
 - A navigation guard plugin (`main.rs` `navigation_guard`, `navigation::is_app_page`) keeps the windows on the app's own pages.
 - `src/platform/systemLookup.ts` turns off the WebView's context menu (Search with Google, Look Up, Translate, Share) and the Force Touch lookup, which can send on-screen text off the machine; only an empty text field keeps its menu (Paste). Don't re-enable the native menu: build one with the app's own items if one is needed.
-- `src/__tests__/networkPolicy.test.ts` fails if the CSP gains a network source, the capabilities grow, UI code calls `fetch`/`XMLHttpRequest`/`WebSocket`/`window.open`, or a Rust file other than `models.rs` uses an HTTP client or socket.
+- `src/__tests__/networkPolicy.test.ts` fails if the CSP gains a network source, the capabilities gain a plugin permission, UI code calls `fetch`/`XMLHttpRequest`/`WebSocket`/`window.open`, or a Rust file other than `models.rs` uses an HTTP client or socket.
 
 ## Adding New Features
 
@@ -361,7 +361,7 @@ The app reaches the internet for one thing only: **model downloads the user aske
 
 ### Adding a new backend call (Tauri command)
 
-1. **Rust** (`src-tauri/src/main.rs`, or `desktop.rs` for window/desktop work): add a `#[tauri::command]` function and list it in `generate_handler!`. Events to the UI go out with `app.emit("event-name", payload)`
+1. **Rust** (`src-tauri/src/main.rs`, or `desktop.rs` for window/desktop work): add a `#[tauri::command]` function, list it in `generate_handler!` **and** in `COMMANDS` in `src-tauri/build.rs`, and grant it to the window that calls it (`allow-<command-with-hyphens>` in `src-tauri/capabilities/main.json`). A command no capability grants is refused by Tauri. Events to the UI go out with `app.emit("event-name", payload)`
 2. **Adapter** (`src/platform/tauri.ts`): implement the `GhostAPI` method with `invoke('command_name', { ... })` (or `listen` for events)
 3. **Types** (`src/types.ts`): add the method signature to the `GhostAPI` interface
 4. **Use in the UI**: call via `window.ghostAPI.newMethod()`
@@ -397,6 +397,7 @@ The app reaches the internet for one thing only: **model downloads the user aske
 - **Window is always-on-top, floating level 1, visible on all workspaces** including fullscreen. This is intentional for overlay behavior.
 - **Do NOT add any analytics, telemetry, or external API calls.** The entire project philosophy is zero data leaving the machine.
 - **All user-facing text must be in English** (UI labels, button text, help descriptions, prompts). The system prompt and error messages are all English.
+- **Status text uses `text-ghost-error-text` / `-warning-text` / `-success-text`**, not the raw `ghost-error` / `-warning` / `-success` (system colors for dots, fills and rings: 1.8–3:1 as text on light glass). `textContrast.test.ts` checks both.
 - **Transcription language** comes from `settings.transcriptionLanguage` (default `'english'`). `'auto'` detects per VAD segment, which can flip languages on short phrases; `.en` models ignore the setting. The old `language: 'pt-BR'` field is gone (dropped by `mergeSettings`).
 - **Built-in presets can't be deleted** — only edited and restored. Keep their ids (`general`, `technical-interview`, `sales-call`, `lecture`) stable: stored edits are matched by id.
 
@@ -446,6 +447,6 @@ Some Rust tests use real models when env vars point at them (e.g. `GHOST_SPEAKER
 - Settings (incl. prompts) are stored only locally in `<app data>/settings.json` (0600, folder 0700, ≤1 MB); `whisper_load` only accepts model ids from `WHISPER_MODELS`
 - Documents and their index stay in `<app data>/documents/` and are searched in the app
 - Session history is opt-in (`saveSessions` default false), stays in `<app data>/sessions/` encrypted (AES-256-GCM, key in the Keychain), and never stores screenshots; the Electron sessions' Keychain password is read only when the user clicks Import
-- Tauri capabilities (`src-tauri/capabilities/`) grant the UI only the core APIs and the app's own commands; file access goes through those commands (dialogs, app-data files), never a general filesystem API
+- Tauri capabilities (`src-tauri/capabilities/`) grant the UI only the core APIs and the app's own commands, per window: `build.rs` declares every command (`AppManifest::commands`), so Tauri checks each call against the window's capability. `main.json` grants the overlay its commands; `crop.json` grants the screenshot crop overlay only `crop_preview` and `crop_finish` (no core APIs, no sessions, documents, settings, audio or downloads). Checked by `src/__tests__/commandCapabilities.test.ts`; file access goes through those commands (dialogs, app-data files), never a general filesystem API
 - `package.json` has `"private": true` to prevent accidental npm publish
 - GitHub Actions: every workflow declares a read-only top-level `permissions:` (a job that needs more asks for it itself), pins each action to a full commit SHA (`# vX.Y.Z` comment for the release), checks out with `persist-credentials: false` and never uses `pull_request_target`. Checked by `src/__tests__/workflowSecurity.test.ts`; to update an action, take the commit of the new tag (`git ls-remote https://github.com/<owner>/<action> refs/tags/<tag>`)

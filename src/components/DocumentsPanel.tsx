@@ -114,8 +114,8 @@ export function DocumentsPanel({ onBack }: DocumentsPanelProps) {
                   onClick={() => remove(doc)}
                   onBlur={cancel}
                   className={`rounded transition-colors ${isArmed(`doc:${doc.id}`)
-                    ? 'px-2 py-0.5 text-callout bg-ghost-error/15 text-ghost-error ring-1 ring-ghost-error'
-                    : 'p-1 text-ghost-text-muted hover:text-ghost-error hover:bg-ghost-fill-strong'}`}
+                    ? 'px-2 py-0.5 text-callout bg-ghost-error/15 text-ghost-error-text ring-1 ring-ghost-error'
+                    : 'p-1 text-ghost-text-muted hover:text-ghost-error-text hover:bg-ghost-fill-strong'}`}
                   title={isArmed(`doc:${doc.id}`) ? `Click again to remove ${doc.name}` : `Remove ${doc.name}`}
                   aria-label={isArmed(`doc:${doc.id}`) ? `Click again to remove ${doc.name}` : `Remove ${doc.name}`}
                 >
@@ -129,7 +129,7 @@ export function DocumentsPanel({ onBack }: DocumentsPanelProps) {
         {errors.length > 0 && (
           <div className="space-y-0.5" role="alert">
             {errors.map((e, i) => (
-              <p key={i} className="text-callout text-ghost-error">{e.name}: {e.error}</p>
+              <p key={i} className="text-callout text-ghost-error-text">{e.name}: {e.error}</p>
             ))}
           </div>
         )}

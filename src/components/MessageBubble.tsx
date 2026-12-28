@@ -89,7 +89,7 @@ export function MessageBubble({ message, onSaveNotes }: MessageBubbleProps) {
               aria-label={copied ? 'Copied' : 'Copy message'}
             >
               {copied ? (
-                <svg className="w-3 h-3 text-ghost-success" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className="w-3 h-3 text-ghost-success-text" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                 </svg>
               ) : (
@@ -130,7 +130,7 @@ export function MessageBubble({ message, onSaveNotes }: MessageBubbleProps) {
               <span className="block text-subhead text-ghost-text-muted italic mt-1">Stopped</span>
             )}
             {message.notice && (
-              <span className="block text-subhead text-ghost-warning mt-1">{message.notice}</span>
+              <span className="block text-subhead text-ghost-warning-text mt-1">{message.notice}</span>
             )}
             {message.sources && message.sources.length > 0 && (
               <span className="block text-subhead text-ghost-text-muted mt-1" title="Excerpts from these documents were sent with the request">

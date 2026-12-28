@@ -261,7 +261,7 @@ export function SettingsPanel({
                     const remaining = deletePreset(presets, activeId)
                     return { presets: remaining, activePresetId: remaining[0]?.id }
                   })}
-                  className={`${SMALL_BUTTON_CLASS} hover:text-ghost-error`}
+                  className={`${SMALL_BUTTON_CLASS} hover:text-ghost-error-text`}
                 >
                   Delete
                 </button>
@@ -332,7 +332,7 @@ export function SettingsPanel({
                   />
                   <button
                     onClick={() => editActivePreset({ quickActions: activePreset.quickActions.filter((_, j) => j !== i) })}
-                    className="p-1 rounded text-ghost-text-muted hover:text-ghost-error hover:bg-ghost-fill-strong transition-colors"
+                    className="p-1 rounded text-ghost-text-muted hover:text-ghost-error-text hover:bg-ghost-fill-strong transition-colors"
                     title="Remove quick action"
                     aria-label="Remove quick action"
                   >
@@ -550,7 +550,7 @@ export function SettingsPanel({
             Off by default. When on, each session's transcript, chat and meeting notes are kept on this machine, encrypted with a key in your system keychain, and can be searched in History. Screenshots are never kept.
           </p>
           <div className="bg-ghost-success/10 border border-ghost-success/20 rounded-lg p-3">
-            <p className="text-callout text-ghost-success leading-relaxed">
+            <p className="text-callout text-ghost-success-text leading-relaxed">
               Ghost AI is 100% local and anonymous. No data is sent to external servers.
               All conversations stay only on your machine.
               There is no telemetry, analytics, or tracking of any kind.

@@ -25,7 +25,11 @@ module.exports = {
           fill: 'rgb(var(--surface) / 0.06)',
           'fill-strong': 'rgb(var(--surface) / 0.12)',
           surface: 'rgb(var(--surface) / 0.10)',
-          // Apple system status colors
+          // Status messages as text: readable in light and dark (see textContrast.test.ts)
+          'error-text': 'rgb(var(--error-text) / <alpha-value>)',
+          'warning-text': 'rgb(var(--warning-text) / <alpha-value>)',
+          'success-text': 'rgb(var(--success-text) / <alpha-value>)',
+          // Apple system status colors: dots, fills and rings, never text
           success: '#34C759',
           warning: '#FF9F0A',
           error: '#FF453B',

@@ -6,8 +6,64 @@ fn main() {
     build_whisper();
     link_swift_runtime();
     link_compiler_rt();
-    tauri_build::build()
+    // Every app command must be granted per window in capabilities/: the
+    // crop overlay gets only its two commands
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)))
+        .expect("failed to run tauri-build")
 }
+
+/// The commands registered in main.rs (`generate_handler!`). Listing them
+/// here makes Tauri check them against the capabilities: a command that no
+/// capability of a window grants can't be called from that window.
+const COMMANDS: &[&str] = &[
+    "settings_load",
+    "settings_save",
+    "stream_abort",
+    "builtin_list",
+    "builtin_download",
+    "builtin_cancel",
+    "builtin_delete",
+    "builtin_chat",
+    "whisper_load",
+    "whisper_status",
+    "speaker_load",
+    "speaker_status",
+    "audio_start",
+    "audio_stop",
+    "speakers_set",
+    "speakers_merge",
+    "transcript_reset",
+    "save_text_file",
+    "sessions_status",
+    "sessions_legacy_scan",
+    "sessions_legacy_import",
+    "sessions_save",
+    "sessions_search",
+    "sessions_get",
+    "sessions_markdown",
+    "sessions_delete",
+    "sessions_delete_all",
+    "docs_add",
+    "markdown_render",
+    "docs_list",
+    "docs_remove",
+    "docs_set_enabled",
+    "docs_search",
+    "copy_text",
+    "window_action",
+    "app_info",
+    "set_opacity",
+    "set_compact_mode",
+    "shortcuts_update",
+    "shortcuts_suspend",
+    "screenshot_capture",
+    "screenshot_crop",
+    "crop_preview",
+    "crop_finish",
+    "permission_status",
+    "request_mic_permission",
+    "open_privacy_settings",
+];
 
 /// The ScreenCaptureKit crate has a Swift bridge that needs the toolchain's
 /// Swift compatibility libraries (libswiftCompatibility56.a, …) at link time.
