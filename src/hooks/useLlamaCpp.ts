@@ -63,8 +63,19 @@ export function useLlamaCpp(onChange?: () => void) {
   }, [])
 
   const remove = useCallback(async (fileName: string) => {
-    const res = await window.ghostAPI.llamaCppDelete(fileName)
-    if (!res.success) console.error('Failed to delete model:', res.error)
+    // A failed delete used to show nothing (console only): keep it next to the model, by file name
+    const fail = (error?: string) =>
+      setErrors(prev => ({ ...prev, [fileName]: `Couldn't delete: ${error || 'unknown error'}` }))
+    setErrors(prev => {
+      const { [fileName]: _, ...rest } = prev
+      return rest
+    })
+    try {
+      const res = await window.ghostAPI.llamaCppDelete(fileName)
+      if (!res.success) fail(res.error)
+    } catch (err: any) {
+      fail(err?.message)
+    }
     await refresh()
     onChange?.()
   }, [refresh, onChange])

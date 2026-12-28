@@ -91,6 +91,17 @@ describe('App', () => {
       })
     })
 
+    it('should open Settings at the model downloads from the welcome screen', async () => {
+      window.ghostAPI.modelStatus = vi.fn().mockResolvedValue({ connected: false, models: [] })
+      await renderLoaded()
+      const scroll = vi.mocked(Element.prototype.scrollIntoView)
+      scroll.mockClear()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Download a model' }))
+      expect(screen.getByText('Settings')).toBeInTheDocument()
+      expect(scroll.mock.contexts[0]).toContainElement(screen.getByTestId('builtin-models'))
+    })
+
     it('should keep overlay mounted when on settings (hidden class)', async () => {
       render(<App />)
       await waitFor(() => {

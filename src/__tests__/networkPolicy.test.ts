@@ -51,9 +51,14 @@ describe('network policy', () => {
   })
 
   it('grants the windows no plugin capabilities beyond the core ones', () => {
-    const capability = JSON.parse(readFileSync(join(root, 'src-tauri', 'capabilities', 'default.json'), 'utf8'))
-    expect(capability.permissions).toEqual(['core:default', 'core:window:allow-start-dragging'])
-    expect(capability.remote).toBeUndefined()
+    const dir = join(root, 'src-tauri', 'capabilities')
+    for (const name of readdirSync(dir).filter(n => n.endsWith('.json'))) {
+      const capability = JSON.parse(readFileSync(join(dir, name), 'utf8'))
+      // the app's own commands (allow-*) are checked in commandCapabilities.test.ts
+      const plugin = (capability.permissions as string[]).filter(p => !/^allow-[a-z-]+$/.test(p))
+      expect(plugin.every(p => ['core:default', 'core:window:allow-start-dragging'].includes(p)), name).toBe(true)
+      expect(capability.remote, name).toBeUndefined()
+    }
   })
 
   it('has no network API in the UI code', () => {

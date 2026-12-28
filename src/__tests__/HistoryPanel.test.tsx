@@ -82,6 +82,38 @@ describe('HistoryPanel', () => {
     await waitFor(() => expect(window.ghostAPI.sessionsDeleteAll).toHaveBeenCalled())
   })
 
+  it('should say so and keep the session open when it could not be deleted', async () => {
+    window.ghostAPI.sessionsSearch = vi.fn().mockResolvedValue({ sessions: [summary()] })
+    window.ghostAPI.sessionsGet = vi.fn().mockResolvedValue({ session })
+    window.ghostAPI.sessionsDelete = vi.fn()
+      .mockResolvedValueOnce({ success: false, error: 'Permission denied' })
+      .mockResolvedValue({ success: true })
+    setup()
+    fireEvent.click(await screen.findByText('Budget call'))
+    fireEvent.click(await screen.findByText('Delete'))
+    fireEvent.click(screen.getByText('Click again to delete'))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't delete this session: Permission denied")
+    expect(screen.getByTestId('history-session')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('Delete')) // trying again works and clears the error
+    fireEvent.click(screen.getByText('Click again to delete'))
+    await waitFor(() => expect(screen.queryByTestId('history-session')).not.toBeInTheDocument())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['reports a failure', () => Promise.resolve({ success: false, error: '1 session file(s) could not be deleted' })],
+    ['rejects', () => Promise.reject('1 session file(s) could not be deleted')],
+  ])('should show an error when Delete all %s', async (_, call) => {
+    window.ghostAPI.sessionsSearch = vi.fn().mockResolvedValue({ sessions: [summary()] })
+    window.ghostAPI.sessionsDeleteAll = vi.fn(call)
+    setup()
+    fireEvent.click(await screen.findByText('Delete all sessions'))
+    fireEvent.click(screen.getByText('Click again to delete all'))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't delete every session: 1 session file(s)")
+    expect(screen.getByText('Budget call')).toBeInTheDocument()
+  })
+
   it('should disarm a session Delete when it loses focus or after a few seconds', async () => {
     window.ghostAPI.sessionsSearch = vi.fn().mockResolvedValue({ sessions: [summary()] })
     window.ghostAPI.sessionsGet = vi.fn().mockResolvedValue({ session })

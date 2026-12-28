@@ -321,15 +321,19 @@ impl SessionStore {
         let Some(session) = sanitize(raw) else {
             return SaveResult { success: false, deleted: None, error: None };
         };
-        if self.deleted.lock().unwrap_or_else(|e| e.into_inner()).contains(&session.id) {
-            return SaveResult { success: false, deleted: Some(true), error: None };
-        }
-        self.with_sessions(|map| match self.write(&session) {
-            Ok(()) => {
-                map.insert(session.id.clone(), session);
-                SaveResult { success: true, deleted: None, error: None }
+        self.with_sessions(|map| {
+            // Checked under the sessions lock: a save waiting for a delete to
+            // finish must not write the deleted session back to the disk
+            if self.deleted.lock().unwrap_or_else(|e| e.into_inner()).contains(&session.id) {
+                return SaveResult { success: false, deleted: Some(true), error: None };
             }
-            Err(e) => SaveResult { success: false, deleted: None, error: Some(e) },
+            match self.write(&session) {
+                Ok(()) => {
+                    map.insert(session.id.clone(), session);
+                    SaveResult { success: true, deleted: None, error: None }
+                }
+                Err(e) => SaveResult { success: false, deleted: None, error: Some(e) },
+            }
         })
     }
 
@@ -344,21 +348,32 @@ impl SessionStore {
         self.with_sessions(|map| map.get(id).cloned())
     }
 
-    pub fn delete(&self, id: &str) {
-        if !is_valid_id(id) {
-            return;
-        }
-        self.with_sessions(|map| map.remove(id));
-        self.deleted.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string());
-        self.vault.remove(id);
+    /// Deletes the file, then forgets the session. When the file can't be
+    /// deleted the session stays listed and the error is returned: saying it's
+    /// gone would leave a conversation on disk that comes back on the next start.
+    pub fn delete(&self, id: &str) -> Result<(), String> {
+        self.with_sessions(|map| {
+            self.vault.remove(id)?;
+            map.remove(id);
+            self.deleted.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string());
+            Ok(())
+        })
     }
 
-    pub fn delete_all(&self) {
+    /// Deletes every session file; sessions whose file is still there stay listed
+    pub fn delete_all(&self) -> Result<(), String> {
         self.with_sessions(|map| {
-            self.deleted.lock().unwrap_or_else(|e| e.into_inner()).extend(map.keys().cloned());
-            map.clear();
-        });
-        self.vault.remove_all();
+            let result = self.vault.remove_all();
+            let mut deleted = self.deleted.lock().unwrap_or_else(|e| e.into_inner());
+            map.retain(|id, _| {
+                let kept = self.vault.exists(id);
+                if !kept {
+                    deleted.insert(id.clone());
+                }
+                kept
+            });
+            result
+        })
     }
 
     /// Saves the Electron app's sessions (`(id, JSON text)`), each through the
@@ -530,13 +545,62 @@ mod tests {
         let dir = temp_dir("delete");
         let s = store(&dir);
         s.save(&raw(json!({})));
-        s.delete(ID);
+        s.delete(ID).unwrap();
         assert!(s.vault.load_all().is_empty());
         assert_eq!(s.save(&raw(json!({}))).deleted, Some(true));
         s.save(&raw(json!({ "id": ID2 })));
-        s.delete_all();
+        s.delete_all().unwrap();
         assert!(s.vault.load_all().is_empty());
         assert!(s.search("").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Puts a folder where the session's file was, which can't be deleted as a file
+    fn block_delete(dir: &std::path::Path, id: &str) {
+        let file = dir.join(format!("{id}.json"));
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+    }
+
+    #[test]
+    fn a_session_still_on_disk_is_not_reported_as_deleted() {
+        let dir = temp_dir("delete-fails");
+        let s = store(&dir);
+        s.save(&raw(json!({})));
+        s.save(&raw(json!({ "id": ID2 })));
+        block_delete(&dir, ID);
+        assert!(s.delete(ID).is_err());
+        assert!(s.get(ID).is_some());
+        assert!(s.delete("../x").is_err());
+
+        assert!(s.delete_all().is_err());
+        let left: Vec<String> = s.search("").into_iter().map(|x| x.id).collect();
+        assert_eq!(left, [ID]); // the one that could be deleted is gone
+        assert_eq!(s.save(&raw(json!({ "id": ID2 }))).deleted, Some(true));
+
+        std::fs::remove_dir(dir.join(format!("{ID}.json"))).unwrap();
+        assert!(s.delete(ID).is_ok()); // trying again works
+        assert!(s.search("").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_save_waiting_for_a_delete_does_not_bring_the_session_back() {
+        let dir = temp_dir("delete-race");
+        let s = store(&dir);
+        s.save(&raw(json!({})));
+        std::thread::scope(|scope| {
+            // Stand in for a delete in progress: it holds the sessions lock
+            let mut deleting = s.sessions.lock().unwrap();
+            let save = scope.spawn(|| s.save(&raw(json!({}))));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            s.vault.remove(ID).unwrap();
+            deleting.as_mut().unwrap().remove(ID);
+            s.deleted.lock().unwrap().insert(ID.to_string());
+            drop(deleting);
+            assert_eq!(save.join().unwrap().deleted, Some(true));
+        });
+        assert!(!s.vault.exists(ID));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
