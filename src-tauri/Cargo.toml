@@ -77,6 +77,10 @@ sha1 = "0.10"
 # Integrity of downloaded models (pinned SHA-256 per catalog file, models.rs)
 sha2 = "0.10"
 
+[dev-dependencies]
+# The decompression bomb of tests/pdf_worker.rs
+flate2 = "1"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # Apple Silicon GPU
 llama-cpp-2 = { version = "=0.1.161", features = ["metal", "mtmd"] }

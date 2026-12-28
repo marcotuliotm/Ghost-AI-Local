@@ -44,6 +44,7 @@ Headless checks (no window):
 ```bash
 cd src-tauri
 cargo test --release --lib                                         # Rust unit tests
+cargo test --release --test pdf_worker                             # PDF worker (needs ../dist: npm run build)
 cargo run --release --bin listen -- --live system --seconds 60     # capture + Whisper
 cargo run --release --bin listen -- --file a.wav,b.wav --speakers model.onnx   # + A/B/C by voice
 cargo run --release --bin bench -- <path to gemma-4-E2B-it.Q4_K_M.gguf>
@@ -69,6 +70,7 @@ which Tauri bundles.
 | `src-tauri/src/speaker.rs` | Speaker embeddings: wavlm-base-plus-sv ONNX run by tract (pure Rust) on a fixed 4 s window (short phrases repeated, long ones centered) |
 | `src-tauri/src/legacy.rs` | Sessions saved by the old Electron app: finding them, Chromium OSCrypt v10 decryption (PBKDF2-SHA1 + AES-128-CBC), the Keychain password, the imported-ids list |
 | `src-tauri/src/docs.rs` / `documents.rs` | Reading picked documents (PDF text, UTF-8); chunking, the index file and keyword search (BM25) |
+| `src-tauri/src/pdf.rs` | PDF text read by a worker process (the app started with `--read-pdf-from-stdin`), stopped above 1 GB of memory or 60 s |
 | `src-tauri/src/main.rs` | Commands: settings, built-in models + `builtin_chat`, `whisper_load`, `audio_start` / `audio_stop`, sessions, documents, save dialog, clipboard, window actions |
 | `src-tauri/src/desktop.rs` | Window (visibility, opacity, compact mode, level), global shortcuts, tray, screenshots + the crop window, permissions |
 | `src-tauri/src/macos.rs` | NSWindow calls Tauri has no API for, pointer location, Screen Recording / microphone permission, ScreenCaptureKit screenshot |

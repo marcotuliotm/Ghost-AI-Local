@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { AudioCapture } from '../components/AudioCapture'
-import { levelFromRms } from '../hooks/useNativeAudioGraph'
+import { levelFromRms, MIC_PERMISSION_DENIED, permissionForError } from '../hooks/useNativeAudioGraph'
 import { nativeAudio, segment } from './fixtures'
 
 // Tauri: capture, Whisper and the labels run in the app process; phrases arrive as text
@@ -105,6 +107,48 @@ describe('native audio pipeline (Tauri)', () => {
     render(<AudioCapture {...props} />)
     fireEvent.click(await screen.findByTitle(/Transcribe/))
     expect(await screen.findByText(/Screen Recording permission is required/)).toBeInTheDocument()
+  })
+
+  it('opens the Screen Recording settings from the error of a failed start', async () => {
+    native.start = vi.fn().mockRejectedValue('System audio needs the Screen Recording permission (System Settings > Privacy & Security): declined')
+    render(<AudioCapture {...props} />)
+    fireEvent.click(await screen.findByTitle(/Transcribe/))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/declined$/)
+    expect(alert.className).not.toContain('truncate')
+    fireEvent.click(screen.getByText('Open System Settings'))
+    expect(window.ghostAPI.openPrivacySettings).toHaveBeenCalledWith('screen')
+  })
+
+  it('lets another source be picked after an error, which clears it', async () => {
+    native.start = vi.fn().mockRejectedValueOnce('Screen Recording permission is required').mockResolvedValue(undefined)
+    render(<AudioCapture {...props} />)
+    fireEvent.click(await screen.findByTitle(/Transcribe/))
+    await screen.findByRole('alert')
+
+    fireEvent.click(screen.getByText('System'))
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Mic'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByTitle(/Transcribe/))
+    await waitFor(() => expect(native.start).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'mic' })))
+  })
+
+  it('has no settings button for errors that are not about a permission', async () => {
+    native.start = vi.fn().mockRejectedValue('No display found')
+    render(<AudioCapture {...props} />)
+    fireEvent.click(await screen.findByTitle(/Transcribe/))
+    await screen.findByRole('alert')
+    expect(screen.queryByText('Open System Settings')).not.toBeInTheDocument()
+  })
+
+  it('recognizes the permission in the messages Rust sends', () => {
+    const rust = (file: string) => readFileSync(join(__dirname, '../../src-tauri/src', file), 'utf8')
+    const messages = [...(rust('capture.rs') + rust('main.rs')).matchAll(/"([^"\n]*(?:Screen Recording permission|Microphone permission|> Microphone)[^"\n]*)"/g)].map(m => m[1])
+    expect(messages.map(permissionForError).sort()).toEqual(['microphone', 'microphone', 'screen', 'screen'])
+    expect(permissionForError(MIC_PERMISSION_DENIED)).toBe('microphone')
+    expect(permissionForError('')).toBeNull()
   })
 
   it('maps RMS to a 0-1 meter level', () => {

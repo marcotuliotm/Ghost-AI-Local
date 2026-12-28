@@ -33,6 +33,7 @@ use ghost_ai::legacy;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+#[cfg(not(target_os = "macos"))]
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
@@ -934,8 +935,14 @@ async fn save_text_file(app: AppHandle, content: String, suggested_name: String,
     }
 }
 
+/// On macOS the text stays on this Mac: the usual clipboard is also offered to
+/// the user's other Apple devices (Universal Clipboard)
 #[tauri::command]
+#[cfg_attr(target_os = "macos", allow(unused_variables))]
 fn copy_text(app: AppHandle, text: String) -> bool {
+    #[cfg(target_os = "macos")]
+    return ghost_ai::macos::copy_text_local(&text);
+    #[cfg(not(target_os = "macos"))]
     app.clipboard().write_text(text).is_ok()
 }
 
@@ -962,7 +969,10 @@ fn window_action(app: AppHandle, window: WebviewWindow, action: WindowAction) {
             Ok(())
         }
         WindowAction::IgnoreMouse { value } => window.set_ignore_cursor_events(value),
-        WindowAction::ContentProtection { value } => window.set_content_protected(value),
+        WindowAction::ContentProtection { value } => {
+            desktop::set_hidden_from_capture(&app, value);
+            Ok(())
+        }
         WindowAction::Move { x, y } => window.set_position(tauri::LogicalPosition::new(x, y)),
         WindowAction::Resize { width, height } => window.set_size(tauri::LogicalSize::new(width, height)),
     };
@@ -987,6 +997,10 @@ fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 }
 
 fn main() {
+    // Started by ourselves to read one PDF (pdf.rs): no window, no app state
+    if std::env::args_os().nth(1).is_some_and(|a| a == ghost_ai::pdf::WORKER_ARG) {
+        ghost_ai::pdf::worker();
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())

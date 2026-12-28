@@ -69,6 +69,32 @@ describe('text contrast', () => {
     })
   }
 
+  // System status colors (tailwind.config.js), used as the tint behind the text
+  const STATUS: Record<string, RGB> = { error: [255, 69, 59], warning: [255, 159, 10], success: [52, 199, 89] }
+
+  for (const [mode, theme] of [['light', light], ['dark', dark]] as const) {
+    for (const [name, system] of Object.entries(STATUS)) {
+      it(`keeps ${name} text at WCAG AA on the ${mode} glass, on its own tint and on a button`, () => {
+        const bg = glass(theme, mode)
+        const text = rgb(theme[`${name}-text`])
+        expect(contrast(text, bg)).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(text, mix(system, bg, 0.2))).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(text, mix(rgb(theme.surface), bg, 0.12))).toBeGreaterThanOrEqual(4.5)
+      })
+    }
+  }
+
+  it('never uses the raw status colors as text', () => {
+    const offenders = sourceFiles(join(root, 'src')).flatMap(file =>
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .map((line, i) => ({ line, at: `${file.slice(root.length + 1)}:${i + 1}` }))
+        .filter(({ line }) => /text-ghost-(error|warning|success)(?!-text)\b/.test(line))
+        .map(({ at }) => at),
+    )
+    expect(offenders).toEqual([])
+  })
+
   it('never fades muted text with opacity in the components', () => {
     const offenders = sourceFiles(join(root, 'src')).flatMap(file =>
       readFileSync(file, 'utf8')

@@ -179,14 +179,14 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
               onClick={() => confirm(`session:${open.id}`, () => deleteSession(open.id))}
               onBlur={cancel}
               title="Delete this session from history (can't be undone)"
-              className={`px-2 py-0.5 rounded-full text-callout transition-colors ${isArmed(`session:${open.id}`) ? 'bg-ghost-error/15 text-ghost-error ring-1 ring-ghost-error' : 'bg-ghost-fill text-ghost-error hover:bg-ghost-fill-strong'}`}
+              className={`px-2 py-0.5 rounded-full text-callout transition-colors ${isArmed(`session:${open.id}`) ? 'bg-ghost-error/15 text-ghost-error-text ring-1 ring-ghost-error' : 'bg-ghost-fill text-ghost-error-text hover:bg-ghost-fill-strong'}`}
             >
               {isArmed(`session:${open.id}`) ? 'Click again to delete' : 'Delete'}
             </button>
           </div>
         </div>
         <div className="flex-1 overflow-y-auto px-3 py-2 space-y-2 no-drag">
-          {deleteError && <p className="text-callout text-ghost-error leading-relaxed" role="alert">{deleteError}</p>}
+          {deleteError && <p className="text-callout text-ghost-error-text leading-relaxed" role="alert">{deleteError}</p>}
           <p className="text-subhead text-ghost-text-muted">
             {formatDate(open.startedAt)}{open.model && ` · ${open.model}`}{open.preset && ` · ${open.preset}`}
           </p>
@@ -223,15 +223,15 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 no-drag">
-        {deleteError && <p className="text-callout text-ghost-error leading-relaxed" role="alert">{deleteError}</p>}
+        {deleteError && <p className="text-callout text-ghost-error-text leading-relaxed" role="alert">{deleteError}</p>}
         {encrypted === false && (
-          <p className="text-callout text-ghost-error leading-relaxed" role="alert">
+          <p className="text-callout text-ghost-error-text leading-relaxed" role="alert">
             Encryption is not available on this system, so sessions are not saved.
           </p>
         )}
 
         {!settings.saveSessions && (
-          <p className="text-callout text-ghost-warning leading-relaxed">
+          <p className="text-callout text-ghost-warning-text leading-relaxed">
             Saving is off: nothing from your conversations is kept after you clear them or quit. Turn on "Save sessions" to keep the transcript, chat and meeting notes of each session on this machine, encrypted.
           </p>
         )}
@@ -252,7 +252,7 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
           </div>
         )}
         {importResult && (
-          <p className={`text-callout leading-relaxed ${importResult.error ? 'text-ghost-error' : 'text-ghost-text-muted'}`} role="status">
+          <p className={`text-callout leading-relaxed ${importResult.error ? 'text-ghost-error-text' : 'text-ghost-text-muted'}`} role="status">
             {importResult.text}
           </p>
         )}
@@ -294,7 +294,7 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
             <button
               onClick={deleteAll}
               onBlur={cancel}
-              className={`px-2 py-0.5 rounded-full text-callout transition-colors ${isArmed('all') ? 'bg-ghost-error/15 text-ghost-error ring-1 ring-ghost-error' : 'bg-ghost-fill text-ghost-error hover:bg-ghost-fill-strong'}`}
+              className={`px-2 py-0.5 rounded-full text-callout transition-colors ${isArmed('all') ? 'bg-ghost-error/15 text-ghost-error-text ring-1 ring-ghost-error' : 'bg-ghost-fill text-ghost-error-text hover:bg-ghost-fill-strong'}`}
             >
               {isArmed('all') ? 'Click again to delete all' : 'Delete all sessions'}
             </button>

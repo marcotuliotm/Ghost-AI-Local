@@ -476,7 +476,7 @@ export function Overlay({
             </button>
             {clearArmed && (
               <div
-                className="absolute right-0 top-full mt-1 px-2.5 py-1 popover rounded-lg z-50 text-callout text-ghost-error whitespace-nowrap pointer-events-none"
+                className="absolute right-0 top-full mt-1 px-2.5 py-1 popover rounded-lg z-50 text-callout text-ghost-error-text whitespace-nowrap pointer-events-none"
                 role="status"
               >
                 Click again to clear
@@ -645,7 +645,7 @@ function ModelNotice({ error, onDownload, onRetry }: {
   if (error) {
     return (
       <div className="bg-ghost-error/20 rounded-lg px-3 py-2 text-callout flex flex-col items-center gap-1.5">
-        <p className="text-ghost-error" role="alert">{error}</p>
+        <p className="text-ghost-error-text" role="alert">{error}</p>
         {onRetry && (
           <button
             onClick={retry}
