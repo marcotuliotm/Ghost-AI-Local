@@ -36,7 +36,7 @@ describe('built-in model names', () => {
   })
 
   it('should show catalog models by label', () => {
-    expect(modelDisplayName('llama.cpp/gemma-4-E4B-it.Q4_K_M')).toBe('Gemma 4 E4B (built-in)')
+    expect(modelDisplayName('llama.cpp/gemma-4-E4B-it.Q4_K_M')).toBe('Gemma 4 E4B')
     expect(modelDisplayName('llama.cpp/my-own-model')).toBe('llama.cpp/my-own-model')
     expect(modelDisplayName('gemma4:latest')).toBe('gemma4:latest')
   })

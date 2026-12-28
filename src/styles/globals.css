@@ -11,6 +11,12 @@
   --accent: 0 122 255;        /* system blue (light) #007AFF */
   --label: 0 0 0;             /* primary label */
   --label-secondary: 72 72 74; /* darker, solid secondary text for light mode */
+  --label-tertiary: 102 102 106; /* hints/notes: lighter than secondary but still ≥4.5:1 (WCAG AA) on the glass */
+  /* Status messages: the system colors (ghost.error/warning/success) are for dots,
+     fills and rings; as text on light glass they are only 1.8-3:1 */
+  --error-text: 180 22 16;
+  --warning-text: 146 64 14;
+  --success-text: 20 100 45;
   --separator: 0 0 0;         /* used at low opacity for hairlines */
   --surface: 0 0 0;           /* control fills tint (dark-on-light in light mode) */
   --tint: 255 255 255;        /* window glass tint (macOS 27: more tinted, more legible) */
@@ -23,6 +29,10 @@
     --accent: 10 132 255;     /* system blue (dark) #0A84FF */
     --label: 255 255 255;
     --label-secondary: 174 174 178;
+    --label-tertiary: 150 150 155;
+    --error-text: 255 152 146;
+    --warning-text: 255 179 64;
+    --success-text: 80 215 115;
     --separator: 255 255 255;
     --surface: 255 255 255;   /* light-on-dark fills in dark mode */
     --tint: 28 28 30;
@@ -207,6 +217,18 @@ html, body, #root {
 }
 
 /* Toolbar controls: icon buttons grouped in glass capsules */
+/* Title area: takes the room the buttons leave. Below ~80px "Ghost AI"
+   would wrap onto two lines and squeeze the model name to one letter, so the
+   title hides and only the status dot (with its tooltip) stays. */
+.toolbar-lead {
+  container-type: inline-size;
+  flex: 1 1 0%;
+  min-width: 0;
+}
+@container (max-width: 80px) {
+  .toolbar-title { display: none; }
+}
+
 .tool-group {
   -webkit-app-region: no-drag;
   display: inline-flex;
@@ -231,6 +253,12 @@ html, body, #root {
 
 .tool-btn:hover { background: rgb(var(--surface) / 0.1); color: rgb(var(--label)); }
 .tool-btn:active { background: rgb(var(--surface) / 0.16); }
+/* Armed destructive button: waiting for the confirming click */
+.tool-btn-danger, .tool-btn-danger:hover {
+  background: theme('colors.ghost.error / 15%');
+  color: rgb(var(--error-text));
+  box-shadow: 0 0 0 1px theme('colors.ghost.error');
+}
 .tool-btn:disabled { opacity: 0.35; background: transparent; }
 .tool-btn svg { width: 15px; height: 15px; }
 

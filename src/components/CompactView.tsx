@@ -67,7 +67,7 @@ export function CompactView({ messages, isStreaming, onExpand, shortcutLabel }: 
         ) : thinkingTail ? (
           <p className="text-callout text-ghost-text-muted italic">{thinkingTail}</p>
         ) : (
-          <p className="text-callout text-ghost-text-muted opacity-70">
+          <p className="text-callout text-ghost-text-tertiary">
             Suggestions appear here. Use Questions, Auto or the shortcuts — recording keeps running.
           </p>
         )}

@@ -82,7 +82,7 @@ export const ChatInput = forwardRef<HTMLInputElement, ChatInputProps>(
               placeholder={placeholder}
               aria-label="Message"
               disabled={!isConnected}
-              className={`w-full bg-ghost-fill border border-ghost-border rounded-full pl-3.5 ${isStreaming ? 'pr-8' : 'pr-3.5'} py-2 text-body text-ghost-text placeholder-ghost-text-muted/50 focus:outline-none focus:border-ghost-accent focus:ring-2 focus:ring-ghost-accent/30 transition-colors disabled:opacity-40`}
+              className={`w-full bg-ghost-fill border border-ghost-border rounded-full pl-3.5 ${isStreaming ? 'pr-8' : 'pr-3.5'} py-2 text-body text-ghost-text placeholder-ghost-text-tertiary focus:outline-none focus:border-ghost-accent focus:ring-2 focus:ring-ghost-accent/30 transition-colors disabled:opacity-40`}
               autoComplete="off"
               spellCheck={false}
             />

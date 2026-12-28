@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { Settings, ModelInfo, Preset } from '../types'
 import {
   createPreset,
@@ -31,7 +31,7 @@ import { modelDisplayName } from '../lib/llamacpp'
 const CONTEXT_LENGTH_OPTIONS = [4096, 8192, 16384, 32768]
 
 const SELECT_CLASS = 'w-full bg-ghost-fill border border-ghost-border rounded-lg px-3 py-1.5 text-body text-ghost-text focus:outline-none focus:border-ghost-accent focus:ring-2 focus:ring-ghost-accent/30 transition-colors appearance-none'
-const TEXTAREA_CLASS = 'w-full bg-ghost-fill border border-ghost-border rounded-lg px-3 py-2 text-body text-ghost-text placeholder-ghost-text-muted/50 focus:outline-none focus:border-ghost-accent focus:ring-2 focus:ring-ghost-accent/30 transition-colors resize-none'
+const TEXTAREA_CLASS = 'w-full bg-ghost-fill border border-ghost-border rounded-lg px-3 py-2 text-body text-ghost-text placeholder-ghost-text-tertiary focus:outline-none focus:border-ghost-accent focus:ring-2 focus:ring-ghost-accent/30 transition-colors resize-none'
 const SMALL_BUTTON_CLASS = 'px-2 py-0.5 rounded-full text-callout bg-ghost-fill text-ghost-text-muted hover:bg-ghost-fill-strong hover:text-ghost-text transition-colors disabled:opacity-30'
 
 interface SettingsPanelProps {
@@ -42,6 +42,8 @@ interface SettingsPanelProps {
   onRefreshModels: () => Promise<ModelInfo[]>
   // Saved shortcuts the main process could not register (owned by another app)
   shortcutErrors?: ShortcutAction[]
+  // Open at the model downloads (from "Download a model" in the overlay)
+  showModels?: boolean
 }
 
 export function SettingsPanel({
@@ -51,12 +53,18 @@ export function SettingsPanel({
   onBack,
   onRefreshModels,
   shortcutErrors = [],
+  showModels = false,
 }: SettingsPanelProps) {
   const [localSettings, setLocalSettings] = useState(settings)
 
   useEffect(() => {
     setLocalSettings(settings)
   }, [settings])
+
+  const modelsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (showModels) modelsRef.current?.scrollIntoView({ block: 'start' })
+  }, [showModels])
 
   const selectedModelInfo = models.find(m => m.name === localSettings.selectedModel)
 
@@ -149,7 +157,7 @@ export function SettingsPanel({
                 </option>
               ))}
             </select>
-            <p className="text-subhead text-ghost-text-muted opacity-60">
+            <p className="text-subhead text-ghost-text-tertiary">
               Download models under Built-in engine below.
             </p>
             <label htmlFor="context-length" className="text-callout font-medium text-ghost-text-muted block pt-1">
@@ -165,7 +173,7 @@ export function SettingsPanel({
                 <option key={n} value={n}>{n.toLocaleString('en-US')} tokens</option>
               ))}
             </select>
-            <p className="text-subhead text-ghost-text-muted opacity-60">
+            <p className="text-subhead text-ghost-text-tertiary">
               Tokens the model sees per request (chat history + transcript). Larger = more memory and slower replies. Older transcript is summarized automatically to fit.
             </p>
             <label className="flex items-center gap-2 pt-1 text-body text-ghost-text cursor-pointer">
@@ -180,7 +188,7 @@ export function SettingsPanel({
               />
               Reasoning
             </label>
-            <p className="text-subhead text-ghost-text-muted opacity-60">
+            <p className="text-subhead text-ghost-text-tertiary">
               {selectedModelInfo && !supportsThinking(selectedModelInfo)
                 ? 'This model does not reason, so this has no effect on it.'
                 : 'Gemma 4 reasons before answering: better answers, but much slower. The reasoning is shown above the reply. Turn off for fast suggestions.'}
@@ -189,13 +197,15 @@ export function SettingsPanel({
         </Section>
 
         {/* Built-in engine (llama.cpp) */}
-        <Section title="Built-in engine (llama.cpp)">
-          <BuiltInModels
-            selectedModel={localSettings.selectedModel}
-            onUse={selectedModel => setLocalSettings(prev => ({ ...prev, selectedModel }))}
-            onChange={onRefreshModels}
-          />
-        </Section>
+        <div ref={modelsRef} className="scroll-mt-3">
+          <Section title="Built-in engine (llama.cpp)">
+            <BuiltInModels
+              selectedModel={localSettings.selectedModel}
+              onUse={selectedModel => setLocalSettings(prev => ({ ...prev, selectedModel }))}
+              onChange={onRefreshModels}
+            />
+          </Section>
+        </div>
 
         {/* Presets */}
         <Section title="Presets">
@@ -251,7 +261,7 @@ export function SettingsPanel({
                     const remaining = deletePreset(presets, activeId)
                     return { presets: remaining, activePresetId: remaining[0]?.id }
                   })}
-                  className={`${SMALL_BUTTON_CLASS} hover:text-ghost-error`}
+                  className={`${SMALL_BUTTON_CLASS} hover:text-ghost-error-text`}
                 >
                   Delete
                 </button>
@@ -292,7 +302,7 @@ export function SettingsPanel({
               className={TEXTAREA_CLASS}
               placeholder="Prompt sent when using Suggest Reply or Auto..."
             />
-            <p className="text-subhead text-ghost-text-muted opacity-60">
+            <p className="text-subhead text-ghost-text-tertiary">
               Use <code className="bg-ghost-fill-strong px-1 rounded">{'{{transcript}}'}</code> as placeholder for the transcribed text. This prompt is used by the Suggest Reply button and Auto mode (which sends only what was said since its last send).
             </p>
 
@@ -322,7 +332,7 @@ export function SettingsPanel({
                   />
                   <button
                     onClick={() => editActivePreset({ quickActions: activePreset.quickActions.filter((_, j) => j !== i) })}
-                    className="p-1 rounded text-ghost-text-muted hover:text-ghost-error hover:bg-ghost-fill-strong transition-colors"
+                    className="p-1 rounded text-ghost-text-muted hover:text-ghost-error-text hover:bg-ghost-fill-strong transition-colors"
                     title="Remove quick action"
                     aria-label="Remove quick action"
                   >
@@ -337,7 +347,7 @@ export function SettingsPanel({
                 + Add quick action
               </button>
             </div>
-            <p className="text-subhead text-ghost-text-muted opacity-60">
+            <p className="text-subhead text-ghost-text-tertiary">
               Quick actions appear above the chat input. The live transcript is sent along as context.
             </p>
           </div>
@@ -407,7 +417,7 @@ export function SettingsPanel({
                   </option>
                 ))}
               </select>
-              <p className="text-subhead text-ghost-text-muted opacity-60">
+              <p className="text-subhead text-ghost-text-tertiary">
                 Larger models are more accurate but slower. Downloaded once on first use and cached locally. Changing the model reloads Whisper (after the current recording stops).
               </p>
             </div>
@@ -428,7 +438,7 @@ export function SettingsPanel({
                   <option key={l.id} value={l.id}>{l.label}</option>
                 ))}
               </select>
-              <p className="text-subhead text-ghost-text-muted opacity-60">
+              <p className="text-subhead text-ghost-text-tertiary">
                 {englishOnlyWhisper
                   ? 'English-only model: it always transcribes English and ignores this setting. Pick a multilingual model for other languages.'
                   : 'Language spoken in the audio. Auto-detect works per phrase and can misfire on short phrases; pick the language when you know it.'}
@@ -450,7 +460,7 @@ export function SettingsPanel({
                 }}
                 className="w-full accent-ghost-accent"
               />
-              <p className="text-subhead text-ghost-text-muted opacity-60 mt-1">
+              <p className="text-subhead text-ghost-text-tertiary mt-1">
                 Maximum length of a transcribed phrase (3s to 30s). Speech is sent to Whisper at each natural pause, or after this long if nobody pauses. Applies to a recording already in progress.
               </p>
             </div>
@@ -470,7 +480,7 @@ export function SettingsPanel({
                 }}
                 className="w-full accent-ghost-accent"
               />
-              <p className="text-subhead text-ghost-text-muted opacity-60 mt-1">
+              <p className="text-subhead text-ghost-text-tertiary mt-1">
                 Sensitivity for the "Speakers" mode (A/B/C). Higher = separates more speakers; lower = merges similar voices into one. Default 0.85.
               </p>
             </div>
@@ -494,7 +504,7 @@ export function SettingsPanel({
               />
             ))}
             <div className="flex items-center justify-between pt-1">
-              <p className="text-subhead text-ghost-text-muted opacity-60">
+              <p className="text-subhead text-ghost-text-tertiary">
                 Click a shortcut, then press the new keys (Esc cancels). Esc in the chat clears the input / stops a reply.
               </p>
               <button
@@ -521,7 +531,7 @@ export function SettingsPanel({
             />
             Hide from screen sharing
           </label>
-          <p className="text-subhead text-ghost-text-muted opacity-60 mb-2">
+          <p className="text-subhead text-ghost-text-tertiary mb-2">
             The overlay stays invisible in screen shares, recordings and screenshots taken by other apps (and by Ghost AI's own screenshots).
           </p>
           <label className="flex items-center gap-2 mb-1 text-body text-ghost-text cursor-pointer">
@@ -536,11 +546,11 @@ export function SettingsPanel({
             />
             Save session history
           </label>
-          <p className="text-subhead text-ghost-text-muted opacity-60 mb-2">
+          <p className="text-subhead text-ghost-text-tertiary mb-2">
             Off by default. When on, each session's transcript, chat and meeting notes are kept on this machine, encrypted with a key in your system keychain, and can be searched in History. Screenshots are never kept.
           </p>
           <div className="bg-ghost-success/10 border border-ghost-success/20 rounded-lg p-3">
-            <p className="text-callout text-ghost-success leading-relaxed">
+            <p className="text-callout text-ghost-success-text leading-relaxed">
               Ghost AI is 100% local and anonymous. No data is sent to external servers.
               All conversations stay only on your machine.
               There is no telemetry, analytics, or tracking of any kind.
@@ -554,7 +564,7 @@ export function SettingsPanel({
             <p>Ghost AI v1.0.0</p>
             <p>Local anonymous AI assistant</p>
             <p>Powered by Gemma 4 (llama.cpp) and Whisper, on this machine</p>
-            <p className="opacity-60 mt-2">MIT License - Open source</p>
+            <p className="text-ghost-text-tertiary mt-2">MIT License - Open source</p>
           </div>
         </Section>
       </div>
@@ -593,7 +603,7 @@ function Input({
         value={value}
         onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full bg-ghost-fill border border-ghost-border rounded-lg px-3 py-1.5 text-body text-ghost-text placeholder-ghost-text-muted/50 focus:outline-none focus:border-ghost-accent focus:ring-2 focus:ring-ghost-accent/30 transition-colors"
+        className="w-full bg-ghost-fill border border-ghost-border rounded-lg px-3 py-1.5 text-body text-ghost-text placeholder-ghost-text-tertiary focus:outline-none focus:border-ghost-accent focus:ring-2 focus:ring-ghost-accent/30 transition-colors"
       />
     </div>
   )

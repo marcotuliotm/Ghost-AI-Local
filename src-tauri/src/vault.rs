@@ -9,6 +9,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
@@ -39,12 +40,33 @@ fn b64() -> base64::engine::GeneralPurpose {
     base64::engine::general_purpose::STANDARD
 }
 
+/// Stands in for the key store when testing on other systems (debug builds only)
+const TEST_KEY_VAR: &str = "GHOST_TEST_SESSION_KEY";
+
+/// The key named by `GHOST_TEST_SESSION_KEY` (base64, 32 bytes): `None` when
+/// it doesn't apply, `Some(None)` when it is set but isn't a valid key. A
+/// release build always ignores it, so nobody who can set the app's
+/// environment (e.g. `launchctl setenv`) can swap the Keychain key for one
+/// they know and read every session saved from then on.
+fn test_key(debug_build: bool, value: Option<std::ffi::OsString>) -> Option<Option<[u8; 32]>> {
+    if !debug_build {
+        return None;
+    }
+    let value = value?;
+    Some(b64().decode(value.to_string_lossy().trim().as_bytes()).ok().and_then(|k| k.try_into().ok()))
+}
+
 /// The key from the system key store, created there on first use. `None`
-/// when there is no key store (then nothing is saved). For tests on other
-/// systems, `GHOST_TEST_SESSION_KEY` (base64, 32 bytes) stands in for it.
+/// when there is no key store (then nothing is saved). In debug builds on
+/// other systems, `GHOST_TEST_SESSION_KEY` stands in for it (`test_key`).
+///
+/// One caller at a time: sessions and documents may both ask first, and if
+/// each created a key, what was encrypted with the replaced one would be lost.
 pub fn system_key() -> Option<[u8; 32]> {
-    if let Some(k) = std::env::var_os("GHOST_TEST_SESSION_KEY") {
-        return b64().decode(k.to_string_lossy().as_bytes()).ok()?.try_into().ok();
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(key) = test_key(cfg!(debug_assertions), std::env::var_os(TEST_KEY_VAR)) {
+        return key;
     }
     #[cfg(target_os = "macos")]
     {
@@ -115,21 +137,57 @@ impl Vault {
         fs::rename(&tmp, &target).map_err(|e| e.to_string())
     }
 
-    pub fn remove(&self, id: &str) {
-        if is_valid_id(id) {
-            let _ = fs::remove_file(self.file(id));
-        }
+    /// Whether a session file is on disk (readable or not)
+    pub fn exists(&self, id: &str) -> bool {
+        is_valid_id(id) && fs::symlink_metadata(self.file(id)).is_ok()
     }
 
-    /// Every session file, including ones that couldn't be read
-    pub fn remove_all(&self) {
-        let Ok(entries) = fs::read_dir(&self.dir) else { return };
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.ends_with(".json") || name.ends_with(".json.tmp") {
-                let _ = fs::remove_file(entry.path());
+    /// Deletes a session file and any half-written copy of it. An error means
+    /// the session is still on disk, so the caller must not say it's gone.
+    pub fn remove(&self, id: &str) -> Result<(), String> {
+        if !is_valid_id(id) {
+            return Err("Invalid session id".into());
+        }
+        let tmp = remove_if_there(&self.dir.join(format!("{id}.json.tmp")));
+        remove_if_there(&self.file(id)).and(tmp)
+    }
+
+    /// Every session file, including ones that couldn't be read. Tries them
+    /// all, then reports how many are still there.
+    pub fn remove_all(&self) -> Result<(), String> {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut failed = 0;
+        let mut last = String::new();
+        for entry in entries {
+            let removed = entry.map_err(|e| e.to_string()).and_then(|entry| {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.ends_with(".json") || name.ends_with(".json.tmp") {
+                    remove_if_there(&entry.path())
+                } else {
+                    Ok(())
+                }
+            });
+            if let Err(e) = removed {
+                failed += 1;
+                last = e;
             }
         }
+        if failed > 0 {
+            return Err(format!("{failed} session file(s) could not be deleted: {last}"));
+        }
+        Ok(())
+    }
+}
+
+/// Deletes a file; one that is already gone counts as deleted
+fn remove_if_there(path: &Path) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
     }
 }
 
@@ -213,6 +271,17 @@ mod tests {
     }
 
     #[test]
+    fn test_key_is_ignored_by_release_builds() {
+        let known = Some(b64().encode([9u8; 32]).into());
+        assert_eq!(test_key(false, known.clone()), None);
+        assert_eq!(test_key(false, Some("not a key".into())), None);
+        assert_eq!(test_key(true, known), Some(Some([9; 32])));
+        assert_eq!(test_key(true, Some("not a key".into())), Some(None));
+        assert_eq!(test_key(true, Some(b64().encode([1u8; 16]).into())), Some(None));
+        assert_eq!(test_key(true, None), None);
+    }
+
+    #[test]
     fn ids_must_be_uuids() {
         assert!(is_valid_id(ID));
         assert!(!is_valid_id("../etc/passwd"));
@@ -238,8 +307,33 @@ mod tests {
         // Another key can't read it (skipped, not deleted)
         assert!(Vault::new(dir.clone(), Some([8; 32])).load_all().is_empty());
         assert!(dir.join(format!("{ID}.json")).exists());
-        vault.remove_all();
+        vault.remove_all().unwrap();
         assert!(vault.load_all().is_empty());
+        fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn removing_reports_files_that_stay_on_disk() {
+        let dir = temp_dir("remove");
+        let vault = Vault::new(dir.clone(), Some([7; 32]));
+        // Nothing saved yet: nothing left behind either
+        assert_eq!(vault.remove(ID), Ok(()));
+        assert_eq!(vault.remove_all(), Ok(()));
+        assert!(vault.remove("../x").is_err());
+
+        // A copy left half-written by a crash goes with the session
+        vault.write(ID, "{}").unwrap();
+        fs::write(dir.join(format!("{ID}.json.tmp")), "x").unwrap();
+        assert_eq!(vault.remove(ID), Ok(()));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+
+        // A folder in the file's place can't be removed as a file (this fails for root too)
+        fs::create_dir(dir.join(format!("{ID}.json"))).unwrap();
+        fs::write(dir.join("1b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2b.json"), "x").unwrap();
+        assert!(vault.remove(ID).is_err());
+        assert!(vault.exists(ID));
+        assert!(vault.remove_all().unwrap_err().starts_with("1 session file(s)"));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1); // the others are still deleted
         fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 

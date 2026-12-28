@@ -50,7 +50,20 @@ describe('Overlay', () => {
 
     it('should show model name when connected', () => {
       render(<Overlay {...defaultProps} isConnected={true} />)
-      expect(screen.getByText('Gemma 4 E4B (built-in)')).toBeInTheDocument()
+      expect(screen.getByText('Gemma 4 E4B')).toBeInTheDocument()
+    })
+
+    it('should name the status and model on the status dot (the title hides in narrow windows)', () => {
+      const { rerender } = render(<Overlay {...defaultProps} isConnected={true} />)
+      expect(screen.getByRole('img', { name: 'Ghost AI: Gemma 4 E4B ready' })).toHaveAttribute('title', 'Ghost AI: Gemma 4 E4B ready')
+      rerender(<Overlay {...defaultProps} isConnected={false} />)
+      expect(screen.getByRole('img', { name: 'Ghost AI: no model loaded' })).toBeInTheDocument()
+    })
+
+    it('should keep the window title on one line', () => {
+      render(<Overlay {...defaultProps} isConnected={true} />)
+      expect(screen.getByText('Ghost AI', { selector: 'span' })).toHaveClass('whitespace-nowrap')
+      expect(screen.getByText('Gemma 4 E4B').closest('.toolbar-title')?.parentElement).toHaveClass('toolbar-lead')
     })
 
     it('should show welcome message when no messages', () => {
@@ -61,6 +74,27 @@ describe('Overlay', () => {
     it('should say how to get a model when none is downloaded', () => {
       render(<Overlay {...defaultProps} isConnected={false} />)
       expect(screen.getByText(/No model downloaded yet/)).toBeInTheDocument()
+    })
+
+    it('should open the model downloads from the welcome screen', () => {
+      const onOpenModels = vi.fn()
+      render(<Overlay {...defaultProps} isConnected={false} onOpenModels={onOpenModels} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Download a model' }))
+      expect(onOpenModels).toHaveBeenCalledTimes(1)
+    })
+
+    it('should not offer the download when a model is ready', () => {
+      render(<Overlay {...defaultProps} />)
+      expect(screen.queryByRole('button', { name: 'Download a model' })).toBeNull()
+    })
+
+    it('should open the model downloads from an empty model menu', () => {
+      const onOpenModels = vi.fn()
+      render(<Overlay {...defaultProps} isConnected={false} onOpenModels={onOpenModels} />)
+      fireEvent.click(screen.getByTitle('Change model'))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Download a model…' }))
+      expect(onOpenModels).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('menu', { name: 'Models' })).toBeNull()
     })
 
     it('should show shortcuts in welcome screen', () => {
@@ -169,12 +203,36 @@ describe('Overlay', () => {
       expect(onOpenHelp).toHaveBeenCalledTimes(1)
     })
 
-    it('should call clearChat when clear button is clicked', () => {
-      const clearChat = vi.fn()
-      render(<Overlay {...defaultProps} clearChat={clearChat} />)
+    describe('Clear chat', () => {
+      const messages = [{ id: '1', role: 'user' as const, content: 'Hi', timestamp: 0 }]
 
-      fireEvent.click(screen.getByTitle('Clear chat'))
-      expect(clearChat).toHaveBeenCalledTimes(1)
+      it('should clear only on the second click', () => {
+        const clearChat = vi.fn()
+        render(<Overlay {...defaultProps} messages={messages} clearChat={clearChat} />)
+
+        fireEvent.click(screen.getByTitle('Clear chat'))
+        expect(clearChat).not.toHaveBeenCalled()
+        expect(screen.getByText('Click again to clear')).toBeInTheDocument()
+
+        fireEvent.click(screen.getByTitle('Click again to clear the chat'))
+        expect(clearChat).toHaveBeenCalledTimes(1)
+        expect(screen.queryByText('Click again to clear')).toBeNull()
+      })
+
+      it('should disarm when the button loses focus', () => {
+        const clearChat = vi.fn()
+        render(<Overlay {...defaultProps} messages={messages} clearChat={clearChat} />)
+
+        fireEvent.click(screen.getByTitle('Clear chat'))
+        fireEvent.blur(screen.getByTitle('Click again to clear the chat'))
+        fireEvent.click(screen.getByTitle('Clear chat'))
+        expect(clearChat).not.toHaveBeenCalled()
+      })
+
+      it('should be disabled when there is nothing to clear', () => {
+        render(<Overlay {...defaultProps} messages={[]} />)
+        expect(screen.getByTitle('Clear chat')).toBeDisabled()
+      })
     })
 
     it('should call analyzeScreenshot when screenshot button is clicked', () => {
@@ -321,6 +379,17 @@ describe('Overlay', () => {
       render(<Overlay {...defaultProps} isConnected={false} connectionError="Could not list the models" />)
       expect(screen.getByText('Could not list the models')).toBeInTheDocument()
       expect(screen.queryByText(/No model downloaded yet/)).toBeNull()
+    })
+
+    it('should look for the models again after an error', async () => {
+      let finish = (_: boolean) => {}
+      const checkConnection = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve }))
+      render(<Overlay {...defaultProps} isConnected={false} connectionError="Could not list the models" checkConnection={checkConnection} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(checkConnection).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('button', { name: 'Checking...' })).toBeDisabled()
+      finish(false)
+      expect(await screen.findByRole('button', { name: 'Try again' })).toBeEnabled()
     })
 
     it('should wire the Stop button to stopGeneration', () => {

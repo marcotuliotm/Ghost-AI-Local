@@ -16,13 +16,20 @@ module.exports = {
           'accent-hover': 'rgb(var(--accent) / 0.85)',
           text: 'rgb(var(--label) / <alpha-value>)',
           'text-muted': 'rgb(var(--label-secondary) / <alpha-value>)',
+          // Hints and footnotes: use this instead of text-muted + opacity-*,
+          // which drops the text below WCAG AA contrast (see textContrast.test.ts)
+          'text-tertiary': 'rgb(var(--label-tertiary) / <alpha-value>)',
           border: 'rgb(var(--separator) / 0.12)',
           'border-hover': 'rgb(var(--separator) / 0.22)',
           // Control fills (replace the old hardcoded white/x utilities)
           fill: 'rgb(var(--surface) / 0.06)',
           'fill-strong': 'rgb(var(--surface) / 0.12)',
           surface: 'rgb(var(--surface) / 0.10)',
-          // Apple system status colors
+          // Status messages as text: readable in light and dark (see textContrast.test.ts)
+          'error-text': 'rgb(var(--error-text) / <alpha-value>)',
+          'warning-text': 'rgb(var(--warning-text) / <alpha-value>)',
+          'success-text': 'rgb(var(--success-text) / <alpha-value>)',
+          // Apple system status colors: dots, fills and rings, never text
           success: '#34C759',
           warning: '#FF9F0A',
           error: '#FF453B',

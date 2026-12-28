@@ -111,11 +111,12 @@ export function toModelListEntry(model: LlamaCppInstalledModel) {
   }
 }
 
-// A label for the UI: the catalog name, else the file stem
+// A label for the UI: the catalog name (every model is built-in, so no
+// suffix), else the name as is
 export function llamaCppLabel(modelName: string): string {
   const fileName = llamaCppFileName(modelName)
   const known = fileName ? catalogModelForFile(fileName) : undefined
-  return known ? `${known.label} (built-in)` : modelName
+  return known ? known.label : modelName
 }
 
 // How a model name is shown: by its catalog label, else as is

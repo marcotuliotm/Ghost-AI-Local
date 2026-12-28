@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react'
 import { BuiltInModels } from '../components/BuiltInModels'
 import type { LlamaCppDownloadProgress } from '../types'
+import { CONFIRM_TIMEOUT_MS } from '../hooks/useConfirmClick'
 
 const E4B_FILE = 'gemma-4-E4B-it.Q4_K_M.gguf'
 const E4B_NAME = 'llama.cpp/gemma-4-E4B-it.Q4_K_M'
@@ -103,8 +104,46 @@ describe('BuiltInModels', () => {
     const row = screen.getByTestId('builtin-gemma-4-e4b')
     fireEvent.click(await within(row).findByRole('button', { name: 'Delete' }))
     expect(window.ghostAPI.llamaCppDelete).not.toHaveBeenCalled()
-    fireEvent.click(within(row).getByRole('button', { name: 'Confirm delete' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Click again to delete' }))
     await waitFor(() => expect(window.ghostAPI.llamaCppDelete).toHaveBeenCalledWith(E4B_FILE))
+  })
+
+  it('should disarm Delete after the timeout and when focus leaves', async () => {
+    vi.mocked(window.ghostAPI.llamaCppList).mockResolvedValue({ installed: [installed(E4B_FILE)], downloads: [] })
+    render(<BuiltInModels selectedModel="" onUse={vi.fn()} />)
+    const row = screen.getByTestId('builtin-gemma-4-e4b')
+    const del = await within(row).findByRole('button', { name: 'Delete' })
+
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(del)
+      expect(del).toHaveTextContent('Click again to delete')
+      act(() => { vi.advanceTimersByTime(CONFIRM_TIMEOUT_MS) })
+      expect(del).toHaveTextContent(/^Delete$/)
+    } finally {
+      vi.useRealTimers()
+    }
+
+    fireEvent.click(del)
+    fireEvent.blur(del)
+    expect(del).toHaveTextContent(/^Delete$/)
+    fireEvent.click(del)
+    expect(window.ghostAPI.llamaCppDelete).not.toHaveBeenCalled()
+  })
+
+  it('should show a failed delete next to the model', async () => {
+    vi.mocked(window.ghostAPI.llamaCppList).mockResolvedValue({ installed: [installed(E4B_FILE)], downloads: [] })
+    vi.mocked(window.ghostAPI.llamaCppDelete).mockResolvedValueOnce({ success: false, error: 'file is in use' })
+    render(<BuiltInModels selectedModel="" onUse={vi.fn()} />)
+    const row = screen.getByTestId('builtin-gemma-4-e4b')
+    fireEvent.click(await within(row).findByRole('button', { name: 'Delete' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Click again to delete' }))
+    expect(await within(row).findByRole('alert')).toHaveTextContent("Couldn't delete: file is in use")
+
+    // A retry that works clears it
+    fireEvent.click(within(row).getByRole('button', { name: 'Delete' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Click again to delete' }))
+    await waitFor(() => expect(within(row).queryByRole('alert')).not.toBeInTheDocument())
   })
 
   it('should pick up a download started elsewhere', async () => {

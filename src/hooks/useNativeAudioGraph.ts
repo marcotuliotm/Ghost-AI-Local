@@ -23,6 +23,14 @@ export function levelFromRms(rms: number): number {
 export const MIC_PERMISSION_DENIED =
   'Microphone permission denied. Allow Ghost AI in System Settings > Privacy & Security > Microphone, then try again.'
 
+// The macOS permission a capture error asks for (messages from capture.rs,
+// main.rs and MIC_PERMISSION_DENIED), so the UI can open its settings pane
+export function permissionForError(message: string): 'microphone' | 'screen' | null {
+  if (/Screen Recording permission/i.test(message)) return 'screen'
+  if (/Microphone permission|Privacy & Security > Microphone/i.test(message)) return 'microphone'
+  return null
+}
+
 // macOS doesn't fail a capture without the Microphone permission — it
 // delivers silence — so ask first (the prompt shows the first time).
 async function micAllowed(): Promise<boolean> {

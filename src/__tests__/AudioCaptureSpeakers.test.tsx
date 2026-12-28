@@ -190,8 +190,63 @@ describe('AudioCapture speakers, questions and echo', () => {
     await startRecording('System')
     say('system', 'Hello from the call.', { speaker: 'A' })
     fireEvent.click(screen.getByText('Clear'))
+    // The first click only arms the button
+    expect(nativeAudio().reset).not.toHaveBeenCalled()
+    expect(screen.getByText('Hello from the call.')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Clear?'))
     expect(nativeAudio().reset).toHaveBeenCalled()
     expect(screen.queryByText('Hello from the call.')).toBeNull()
+  })
+})
+
+describe('AudioCapture new recording over a transcript', () => {
+  async function recordAndStop() {
+    await startRecording('System', { speakers: false })
+    say('system', 'Hello from the call.')
+    fireEvent.click(await screen.findByTitle('Stop'))
+    return screen.findByTitle(/Transcribe/)
+  }
+
+  it('should start the first recording with one click', async () => {
+    renderCapture()
+    await startRecording('System', { speakers: false })
+    expect(nativeAudio().start).toHaveBeenCalledTimes(1)
+  })
+
+  it('should ask for a second click before replacing the transcript', async () => {
+    renderCapture()
+    const record = await recordAndStop()
+    fireEvent.click(record)
+    // The first click only arms the button
+    expect(nativeAudio().start).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('status')).toHaveTextContent('Click again to replace the transcript')
+    expect(screen.getByText('Hello from the call.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTitle('Click again to replace the transcript'))
+    await screen.findByTitle('Stop')
+    expect(nativeAudio().start).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('Hello from the call.')).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('should keep the transcript when the button loses focus', async () => {
+    renderCapture()
+    const record = await recordAndStop()
+    fireEvent.click(record)
+    fireEvent.blur(record)
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.click(record)
+    expect(nativeAudio().start).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Hello from the call.')).toBeInTheDocument()
+  })
+
+  it('should record with one click after the transcript is cleared', async () => {
+    renderCapture()
+    const record = await recordAndStop()
+    fireEvent.click(screen.getByText('Clear'))
+    fireEvent.click(screen.getByText('Clear?'))
+    fireEvent.click(record)
+    await waitFor(() => expect(nativeAudio().start).toHaveBeenCalledTimes(2))
   })
 })
 

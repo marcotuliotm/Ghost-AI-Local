@@ -1,8 +1,9 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { useWhisper } from '../hooks/useWhisper'
-import { useNativeAudioGraph, type AudioSource, type NativeSegment } from '../hooks/useNativeAudioGraph'
+import { permissionForError, useNativeAudioGraph, type AudioSource, type NativeSegment } from '../hooks/useNativeAudioGraph'
 import { useDiarization } from '../hooks/useDiarization'
 import { useAutoSend } from '../hooks/useAutoSend'
+import { useConfirmClick } from '../hooks/useConfirmClick'
 import {
   appendToSegments,
   displaySpeaker,
@@ -20,7 +21,8 @@ import { fileStamp, suggestFilename } from '../lib/filename'
 
 interface AudioCaptureProps {
   // Return false to signal the text was not consumed (Auto mode will retry it).
-  onTranscription: (text: string) => boolean | void
+  // `manual`: the user clicked Suggest reply (not Auto or Questions).
+  onTranscription: (text: string, manual?: boolean) => boolean | void
   // The parent sends the transcript itself as context
   onSummarize: () => void
   onSummarizePT: () => void
@@ -230,6 +232,16 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
     })
   }, [whisperStatus, audioSource, graph.start, resetTranscript, setErrorMsg])
 
+  // Another source is a way out of an error (no Screen Recording: use the
+  // mic), so the old source's message goes away with it
+  const handleSource = useCallback((source: AudioSource) => {
+    setAudioSource(source)
+    if (status === 'error' && source !== audioSource) {
+      setErrorMsg('')
+      graph.finish()
+    }
+  }, [status, audioSource, setErrorMsg, graph.finish])
+
   const handleStop = useCallback(async () => {
     // Resolves once Rust transcribed the phrase in progress and its queue
     await graph.stop()
@@ -240,7 +252,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   // Manual Suggest reply answers the most recent part of the conversation
   const handleSendTranscript = useCallback(() => {
     if (!transcriptText.trim()) return
-    onTranscription(transcriptTail(transcriptText, SUGGEST_REPLY_TAIL_TOKENS))
+    onTranscription(transcriptTail(transcriptText, SUGGEST_REPLY_TAIL_TOKENS), true)
   }, [transcriptText, onTranscription])
 
   const handleSummarizeTranscript = useCallback(() => {
@@ -264,6 +276,15 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
     onCoach(mySpeech.join('\n'))
   }, [mySpeech, onCoach])
 
+  // The transcript can't be recovered once cleared, and a new recording starts
+  // from an empty one: second click confirms both
+  const { isArmed, confirm, cancel } = useConfirmClick()
+  const clearArmed = isArmed('transcript')
+  const recordArmed = isArmed('record') && segments.length > 0 && !isCapturing
+  const handleRecord = useCallback(() => {
+    if (segmentsRef.current.length > 0) return confirm('record', startCapture)
+    return startCapture()
+  }, [confirm, startCapture])
   const handleClearTranscript = useCallback(() => {
     setOfferNotes(false)
     resetTranscript()
@@ -332,6 +353,10 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
   const whisperModelInfo = WHISPER_MODELS.find(m => m.id === settings.whisperModel)
   const whisperLoading = whisperStatus === 'loading'
   const hasTranscript = segments.length > 0
+  // A recording can start (a failed one can be tried again)
+  const notRecording = status === 'idle' || status === 'error'
+  const captureError = status === 'error' || status === 'listening' ? errorMsg : ''
+  const missingPermission = permissionForError(captureError)
   const hearsOtherSide = audioSource !== 'mic'
 
   const sourceLabels: Record<AudioSource, string> = {
@@ -371,7 +396,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
       {/* Whisper error */}
       {whisperStatus === 'error' && (
         <div className="flex items-center gap-2">
-          <span className="text-subhead text-ghost-error">Whisper: {whisperError}</span>
+          <span className="text-subhead text-ghost-error-text">Whisper: {whisperError}</span>
           <button onClick={downloadModel} className="text-subhead text-ghost-accent hover:underline">
             Retry
           </button>
@@ -392,7 +417,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
 
       {/* Model changed in Settings while recording */}
       {needsReload && isCapturing && (
-        <div className="text-subhead text-ghost-warning">
+        <div className="text-subhead text-ghost-warning-text">
           The new Whisper model will load when you stop recording.
         </div>
       )}
@@ -421,20 +446,20 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
       )}
       {diarize && embedStatus === 'error' && (
         <div className="flex items-center gap-2">
-          <span className="text-subhead text-ghost-warning">Speaker model failed to load. Falling back to You/Other.</span>
+          <span className="text-subhead text-ghost-warning-text">Speaker model failed to load. Falling back to You/Other.</span>
           <button onClick={() => loadEmbed(true)} className="text-subhead text-ghost-accent hover:underline">Retry</button>
         </div>
       )}
 
       {/* Source selector + main controls */}
       <div className="flex items-center gap-2">
-        {/* Audio source toggle (only when idle) — macOS segmented control style */}
-        {status === 'idle' && whisperReady && (
+        {/* Audio source toggle (not while recording) — macOS segmented control style */}
+        {notRecording && whisperReady && (
           <div className="flex gap-0.5 p-0.5 rounded-full bg-ghost-fill">
             {(['mic', 'system', 'both'] as AudioSource[]).map((src) => (
               <button
                 key={src}
-                onClick={() => setAudioSource(src)}
+                onClick={() => handleSource(src)}
                 className={`px-2.5 py-0.5 text-subhead rounded-full transition-all ${
                   audioSource === src
                     ? 'bg-ghost-surface text-ghost-text shadow-sm font-medium'
@@ -449,7 +474,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
         )}
 
         {/* Speakers (diarization) toggle */}
-        {whisperReady && (status === 'idle' || status === 'listening') && (
+        {whisperReady && (notRecording || status === 'listening') && (
           <button
             onClick={() => setDiarize(d => !d)}
             className={`px-1.5 py-0.5 rounded-full text-footnote transition-colors ${
@@ -463,11 +488,14 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
 
         {/* Record button */}
         <button
-          onClick={status === 'listening' ? handleStop : startCapture}
+          onClick={status === 'listening' ? handleStop : handleRecord}
+          onBlur={cancel}
           disabled={!isConnected || !whisperReady || status === 'requesting'}
           className={`relative p-1.5 rounded-lg transition-all duration-200 ${
             status === 'listening'
               ? 'bg-ghost-error/30 hover:bg-ghost-error/40 ring-2 ring-ghost-error/50'
+              : recordArmed
+                ? 'bg-ghost-warning/20 hover:bg-ghost-warning/30 ring-1 ring-ghost-warning'
               : status === 'error'
                 ? 'bg-ghost-warning/20 hover:bg-ghost-warning/30'
                 : whisperReady
@@ -477,6 +505,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
           title={
             !whisperReady ? 'Waiting for Whisper...'
               : status === 'listening' ? 'Stop'
+              : recordArmed ? 'Click again to replace the transcript'
               : `Transcribe: ${sourceIcons[audioSource]}`
           }
         >
@@ -491,7 +520,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
           )}
           {audioSource === 'system' ? (
             <svg className={`w-3.5 h-3.5 ${
-              status === 'listening' ? 'text-ghost-error' : status === 'error' ? 'text-ghost-warning' : whisperReady ? 'text-ghost-text-muted' : 'text-ghost-text-muted/30'
+              status === 'listening' ? 'text-ghost-error-text' : recordArmed ? 'text-ghost-warning-text' : status === 'error' ? 'text-ghost-warning-text' : whisperReady ? 'text-ghost-text-muted' : 'text-ghost-text-muted/30'
             }`} fill={status === 'listening' ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                 d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"
@@ -499,7 +528,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
             </svg>
           ) : (
             <svg className={`w-3.5 h-3.5 ${
-              status === 'listening' ? 'text-ghost-error' : status === 'error' ? 'text-ghost-warning' : whisperReady ? 'text-ghost-text-muted' : 'text-ghost-text-muted/30'
+              status === 'listening' ? 'text-ghost-error-text' : recordArmed ? 'text-ghost-warning-text' : status === 'error' ? 'text-ghost-warning-text' : whisperReady ? 'text-ghost-text-muted' : 'text-ghost-text-muted/30'
             }`} fill={status === 'listening' ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                 d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"
@@ -511,7 +540,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
         {/* Status */}
         {status === 'listening' && (
           <>
-            <span className="text-subhead text-ghost-error font-mono tabular-nums">
+            <span className="text-subhead text-ghost-error-text font-mono tabular-nums">
               {fmtDuration(duration)}
             </span>
             <div className="flex items-end gap-px h-3">
@@ -528,16 +557,18 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
           </>
         )}
 
-        {(status === 'error' || status === 'listening') && errorMsg && (
-          <span className="text-subhead text-ghost-warning truncate flex-1">{errorMsg}</span>
+        {recordArmed && (
+          <span className="text-subhead text-ghost-warning-text" role="status">
+            Click again to replace the transcript
+          </span>
         )}
 
         {status === 'requesting' && (
           <span className="text-subhead text-ghost-text-muted animate-pulse">Requesting access...</span>
         )}
 
-        {status === 'idle' && whisperReady && (
-          <span className="text-subhead text-ghost-text-muted opacity-50 truncate">
+        {status === 'idle' && whisperReady && !recordArmed && (
+          <span className="text-subhead text-ghost-text-tertiary truncate">
             {sourceIcons[audioSource]}
           </span>
         )}
@@ -592,6 +623,23 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
         )}
       </div>
 
+      {/* Capture error: the whole message (it says what to do) on its own line */}
+      {captureError && (
+        <div className="flex items-start gap-2 animate-fade-in">
+          <p role="alert" className="min-w-0 flex-1 break-words text-subhead text-ghost-warning-text">
+            {captureError}
+          </p>
+          {missingPermission && (
+            <button
+              onClick={() => window.ghostAPI.openPrivacySettings(missingPermission)}
+              className="shrink-0 text-subhead text-ghost-accent hover:underline"
+            >
+              Open System Settings
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Transcript display — drag the bottom edge to resize vertically */}
       {(hasTranscript || status === 'listening') && (
         <div className="space-y-1 animate-fade-in">
@@ -641,7 +689,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
                 ))}
               </div>
             ) : (
-              <p className="text-callout text-ghost-text-muted/40 italic">
+              <p className="text-callout text-ghost-text-tertiary italic">
                 Transcription will appear here...
               </p>
             )}
@@ -720,10 +768,15 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
                 {isSavingTranscript ? 'Saving...' : 'Save'}
               </button>
               <button
-                onClick={handleClearTranscript}
-                className="px-2 py-0.5 rounded-full text-subhead bg-ghost-fill text-ghost-text-muted hover:bg-ghost-fill-strong transition-colors"
+                onClick={() => confirm('transcript', handleClearTranscript)}
+                onBlur={cancel}
+                className={`px-2 py-0.5 rounded-full text-subhead transition-colors ${clearArmed
+                  ? 'bg-ghost-error/15 text-ghost-error-text ring-1 ring-ghost-error'
+                  : 'bg-ghost-fill text-ghost-text-muted hover:bg-ghost-fill-strong'}`}
+                title={clearArmed ? 'Click again to clear the transcript' : 'Clear the transcript'}
+                aria-label={clearArmed ? 'Click again to clear the transcript' : 'Clear the transcript'}
               >
-                Clear
+                {clearArmed ? 'Clear?' : 'Clear'}
               </button>
             </div>
           )}

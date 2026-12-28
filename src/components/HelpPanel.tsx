@@ -141,7 +141,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
                 </svg>
               }
               label="Clear Chat"
-              description="Deletes all messages from the current conversation"
+              description="Deletes all messages from the current conversation (click twice to confirm)"
             />
             <ButtonRow
               icon={
@@ -200,7 +200,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
                 </svg>
               }
               label="Record / Stop"
-              description="Starts or stops audio capture. Audio is transcribed locally by Whisper, using the model and language chosen in Settings (a model change made while recording applies after Stop). If macOS kills the stream (~20 min), it auto-reconnects"
+              description="Starts or stops audio capture. Audio is transcribed locally by Whisper, using the model and language chosen in Settings (a model change made while recording applies after Stop). A new recording replaces the transcript on screen, so it asks for a second click. If macOS kills the stream (~20 min), it auto-reconnects"
             />
             <ButtonRow
               icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-ghost-accent/20 text-ghost-accent">Questions</span>}
@@ -239,7 +239,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
               description="Sends the transcription to the model to generate a bullet-point summary of the key topics, each with a short explanation, in Brazilian Portuguese (pt-BR)"
             />
             <ButtonRow
-              icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-amber-500/20 text-amber-500">Notes</span>}
+              icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-amber-500/20 text-amber-700 dark:text-amber-300">Notes</span>}
               label="Notes"
               description="Generates meeting notes in Markdown, in the language of the conversation: Summary, Key decisions, Action items (- [ ] task — owner, using the You/A/B/C speaker labels when Speakers is on) and Open questions. Also offered when you stop recording. Use Save .md on the reply to export them"
             />
@@ -249,14 +249,14 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
               description="Reviews the grammar of what you said (your microphone only, so record with Mic or Both): corrections quoting your words, the rule behind each one, tips and the filler words you repeat. The review is written in Brazilian Portuguese (pt-BR); corrections stay in the language you spoke"
             />
             <ButtonRow
-              icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-ghost-success/20 text-ghost-success">Save</span>}
+              icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-ghost-success/20 text-ghost-success-text">Save</span>}
               label="Save"
               description="Saves the transcription to a .txt file with an AI-generated filename"
             />
             <ButtonRow
               icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-ghost-fill-strong text-ghost-text-muted">Clear</span>}
               label="Clear"
-              description="Clears the accumulated transcription"
+              description="Clears the accumulated transcription (click twice to confirm)"
             />
           </div>
         </Section>
@@ -341,7 +341,7 @@ function ButtonRow({ icon, label, description }: { icon: React.ReactNode; label:
       <div className="flex-shrink-0 mt-0.5">{icon}</div>
       <div>
         <span className="text-ghost-text font-medium">{label}</span>
-        <p className="text-ghost-text-muted opacity-70 leading-relaxed">{description}</p>
+        <p className="text-ghost-text-tertiary leading-relaxed">{description}</p>
       </div>
     </div>
   )
