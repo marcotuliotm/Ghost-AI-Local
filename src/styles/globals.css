@@ -12,6 +12,11 @@
   --label: 0 0 0;             /* primary label */
   --label-secondary: 72 72 74; /* darker, solid secondary text for light mode */
   --label-tertiary: 102 102 106; /* hints/notes: lighter than secondary but still ≥4.5:1 (WCAG AA) on the glass */
+  /* Status messages: the system colors (ghost.error/warning/success) are for dots,
+     fills and rings; as text on light glass they are only 1.8-3:1 */
+  --error-text: 180 22 16;
+  --warning-text: 146 64 14;
+  --success-text: 20 100 45;
   --separator: 0 0 0;         /* used at low opacity for hairlines */
   --surface: 0 0 0;           /* control fills tint (dark-on-light in light mode) */
   --tint: 255 255 255;        /* window glass tint (macOS 27: more tinted, more legible) */
@@ -25,6 +30,9 @@
     --label: 255 255 255;
     --label-secondary: 174 174 178;
     --label-tertiary: 150 150 155;
+    --error-text: 255 152 146;
+    --warning-text: 255 179 64;
+    --success-text: 80 215 115;
     --separator: 255 255 255;
     --surface: 255 255 255;   /* light-on-dark fills in dark mode */
     --tint: 28 28 30;
@@ -248,7 +256,7 @@ html, body, #root {
 /* Armed destructive button: waiting for the confirming click */
 .tool-btn-danger, .tool-btn-danger:hover {
   background: theme('colors.ghost.error / 15%');
-  color: theme('colors.ghost.error');
+  color: rgb(var(--error-text));
   box-shadow: 0 0 0 1px theme('colors.ghost.error');
 }
 .tool-btn:disabled { opacity: 0.35; background: transparent; }

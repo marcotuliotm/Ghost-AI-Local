@@ -239,7 +239,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
               description="Sends the transcription to the model to generate a bullet-point summary of the key topics, each with a short explanation, in Brazilian Portuguese (pt-BR)"
             />
             <ButtonRow
-              icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-amber-500/20 text-amber-500">Notes</span>}
+              icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-amber-500/20 text-amber-700 dark:text-amber-300">Notes</span>}
               label="Notes"
               description="Generates meeting notes in Markdown, in the language of the conversation: Summary, Key decisions, Action items (- [ ] task — owner, using the You/A/B/C speaker labels when Speakers is on) and Open questions. Also offered when you stop recording. Use Save .md on the reply to export them"
             />
@@ -249,7 +249,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
               description="Reviews the grammar of what you said (your microphone only, so record with Mic or Both): corrections quoting your words, the rule behind each one, tips and the filler words you repeat. The review is written in Brazilian Portuguese (pt-BR); corrections stay in the language you spoke"
             />
             <ButtonRow
-              icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-ghost-success/20 text-ghost-success">Save</span>}
+              icon={<span className="px-1.5 py-0.5 rounded-full text-footnote bg-ghost-success/20 text-ghost-success-text">Save</span>}
               label="Save"
               description="Saves the transcription to a .txt file with an AI-generated filename"
             />

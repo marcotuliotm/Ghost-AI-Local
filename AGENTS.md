@@ -395,6 +395,7 @@ The app reaches the internet for one thing only: **model downloads the user aske
 - **Window is always-on-top, floating level 1, visible on all workspaces** including fullscreen. This is intentional for overlay behavior.
 - **Do NOT add any analytics, telemetry, or external API calls.** The entire project philosophy is zero data leaving the machine.
 - **All user-facing text must be in English** (UI labels, button text, help descriptions, prompts). The system prompt and error messages are all English.
+- **Status text uses `text-ghost-error-text` / `-warning-text` / `-success-text`**, not the raw `ghost-error` / `-warning` / `-success` (system colors for dots, fills and rings: 1.8–3:1 as text on light glass). `textContrast.test.ts` checks both.
 - **Transcription language** comes from `settings.transcriptionLanguage` (default `'english'`). `'auto'` detects per VAD segment, which can flip languages on short phrases; `.en` models ignore the setting. The old `language: 'pt-BR'` field is gone (dropped by `mergeSettings`).
 - **Built-in presets can't be deleted** — only edited and restored. Keep their ids (`general`, `technical-interview`, `sales-call`, `lecture`) stable: stored edits are matched by id.
 
