@@ -962,7 +962,10 @@ fn window_action(app: AppHandle, window: WebviewWindow, action: WindowAction) {
             Ok(())
         }
         WindowAction::IgnoreMouse { value } => window.set_ignore_cursor_events(value),
-        WindowAction::ContentProtection { value } => window.set_content_protected(value),
+        WindowAction::ContentProtection { value } => {
+            desktop::set_hidden_from_capture(&app, value);
+            Ok(())
+        }
         WindowAction::Move { x, y } => window.set_position(tauri::LogicalPosition::new(x, y)),
         WindowAction::Resize { width, height } => window.set_size(tauri::LogicalSize::new(width, height)),
     };
@@ -987,6 +990,10 @@ fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 }
 
 fn main() {
+    // Started by ourselves to read one PDF (pdf.rs): no window, no app state
+    if std::env::args_os().nth(1).is_some_and(|a| a == ghost_ai::pdf::WORKER_ARG) {
+        ghost_ai::pdf::worker();
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())

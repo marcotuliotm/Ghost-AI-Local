@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 
 use ghost_ai::geometry::{compact_bounds, Rect, COMPACT_SIZE, WINDOW_MIN_SIZE};
@@ -26,6 +27,10 @@ pub struct DesktopState {
     shortcuts: Mutex<Shortcuts>,
     /// The crop overlay in progress: its capture and where to send the result
     crop: Mutex<Option<CropSession>>,
+    /// Settings > Privacy "Hide from screen sharing" is off. Starts false:
+    /// the windows are hidden from capture until the settings say otherwise,
+    /// as the main window is (`contentProtected` in tauri.conf.json)
+    shown_to_capture: AtomicBool,
 }
 
 #[derive(Default)]
@@ -345,6 +350,10 @@ async fn crop_screenshot(app: &AppHandle) -> Option<String> {
         .always_on_top(true)
         .shadow(false)
         .visible(false)
+        // Like the main window: a screen share or recording must not show
+        // the overlay (it would reveal Ghost AI to the call) unless the user
+        // turned "Hide from screen sharing" off
+        .content_protected(!state.shown_to_capture.load(Ordering::Relaxed))
         .position(origin.0, origin.1)
         .inner_size(view.0, view.1)
         .build();
@@ -368,6 +377,15 @@ async fn crop_screenshot(app: &AppHandle) -> Option<String> {
         }
     }
     tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten()).await.ok().flatten()
+}
+
+/// Settings > Privacy "Hide from screen sharing": applied to every window
+/// of the app (the main window and the crop overlay, open now or later)
+pub fn set_hidden_from_capture(app: &AppHandle, hidden: bool) {
+    app.state::<DesktopState>().shown_to_capture.store(!hidden, Ordering::Relaxed);
+    for window in app.webview_windows().values() {
+        let _ = window.set_content_protected(hidden);
+    }
 }
 
 fn finish_crop(app: &AppHandle, result: Option<String>) {

@@ -12,6 +12,7 @@ pub mod listen;
 pub mod macos;
 pub mod markdown;
 pub mod models;
+pub mod pdf;
 pub mod screen;
 pub mod segmenter;
 pub mod sessions;
