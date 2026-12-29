@@ -80,11 +80,7 @@ describe('App', () => {
       expect(screen.getByText('Settings')).toBeInTheDocument()
       expect(screen.getByText('Built-in engine (llama.cpp)')).toBeInTheDocument()
 
-      // Find the Settings panel's back button (not the hidden Overlay's buttons)
-      // The Settings header has "Settings" text; its sibling button is the back arrow
-      const settingsHeader = screen.getByText('Settings')
-      const settingsBackButton = settingsHeader.closest('.flex')!.querySelector('button')!
-      fireEvent.click(settingsBackButton)
+      fireEvent.click(screen.getByLabelText('Back'))
 
       await waitFor(() => {
         expect(screen.getByText(/Local Anonymous Assistant/)).toBeInTheDocument()

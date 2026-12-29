@@ -63,9 +63,52 @@ describe('SettingsPanel', () => {
       fireEvent.change(slider, { target: { value: '0.5' } })
       expect(window.ghostAPI.setOpacity).toHaveBeenLastCalledWith(0.5)
 
-      fireEvent.click(screen.getAllByRole('button')[0]) // back arrow
+      fireEvent.click(screen.getByLabelText('Back'))
+      fireEvent.click(screen.getByLabelText('Click again to discard changes'))
       expect(window.ghostAPI.setOpacity).toHaveBeenLastCalledWith(0.9)
       expect(onBack).toHaveBeenCalled()
+    })
+  })
+
+  describe('unsaved changes', () => {
+    const prompt = () => screen.getByLabelText('System prompt')
+
+    it('should ask for a second click before Back discards edits', () => {
+      const onBack = vi.fn()
+      const onUpdateSettings = vi.fn()
+      render(<SettingsPanel {...defaultProps} onBack={onBack} onUpdateSettings={onUpdateSettings} />)
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+
+      fireEvent.change(prompt(), { target: { value: 'My long prompt' } })
+      expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByLabelText('Back'))
+      expect(onBack).not.toHaveBeenCalled()
+      expect(prompt()).toHaveValue('My long prompt')
+
+      fireEvent.click(screen.getByLabelText('Click again to discard changes'))
+      expect(onBack).toHaveBeenCalledTimes(1)
+      expect(onUpdateSettings).not.toHaveBeenCalled()
+    })
+
+    it('should go back at once when the edit was undone', () => {
+      const onBack = vi.fn()
+      render(<SettingsPanel {...defaultProps} onBack={onBack} />)
+      const original = (prompt() as HTMLTextAreaElement).value
+      fireEvent.change(prompt(), { target: { value: 'x' } })
+      fireEvent.change(prompt(), { target: { value: original } })
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+      fireEvent.click(screen.getByLabelText('Back'))
+      expect(onBack).toHaveBeenCalledTimes(1)
+    })
+
+    it('should keep the edits when the active model changes underneath', () => {
+      const { rerender } = render(<SettingsPanel {...defaultProps} />)
+      fireEvent.change(prompt(), { target: { value: 'My long prompt' } })
+      const selectedModel = 'llama.cpp/gemma-4-E2B-it.Q4_K_M'
+      rerender(<SettingsPanel {...defaultProps} settings={{ ...defaultSettings, selectedModel }} />)
+      expect(prompt()).toHaveValue('My long prompt')
+      expect(screen.getByDisplayValue(/Gemma 4 E2B \(/)).toBeInTheDocument()
     })
   })
 
