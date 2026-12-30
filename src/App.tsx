@@ -7,6 +7,7 @@ import { Onboarding } from './components/Onboarding'
 import { DocumentsPanel } from './components/DocumentsPanel'
 import { HistoryPanel } from './components/HistoryPanel'
 import { useGhostAI } from './hooks/useGhostAI'
+import { NOT_RECORDING, type RecordingInfo } from './hooks/useNativeAudioGraph'
 import { formatAccelerator, isMacPlatform } from './lib/shortcuts'
 
 // 'models' is Settings scrolled to the model downloads
@@ -14,6 +15,7 @@ type View = 'overlay' | 'settings' | 'models' | 'help' | 'compact' | 'onboarding
 
 export default function App() {
   const [view, setView] = useState<View>('overlay')
+  const [recording, setRecording] = useState<RecordingInfo>(NOT_RECORDING)
   const ghostAI = useGhostAI()
   const { settingsLoaded, settings, updateSettings } = ghostAI
 
@@ -74,6 +76,7 @@ export default function App() {
           onOpenModels={() => setView('models')}
           onOpenHelp={() => setView('help')}
           onCompact={toggleCompact}
+          onRecordingChange={setRecording}
           onOpenDocuments={() => setView('documents')}
           onOpenHistory={() => setView('history')}
         />
@@ -82,6 +85,7 @@ export default function App() {
         <CompactView
           messages={ghostAI.messages}
           isStreaming={ghostAI.isStreaming}
+          recording={recording}
           onExpand={toggleCompact}
           shortcutLabel={formatAccelerator(settings.shortcuts.compactMode, isMacPlatform())}
         />

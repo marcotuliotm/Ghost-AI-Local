@@ -2,6 +2,13 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import type { NativeAudioAPI, NativeAudioEvent } from '../types'
 
 export type CaptureStatus = 'idle' | 'requesting' | 'listening' | 'error'
+// What other views show about the capture: when the recording in progress
+// started (ms; null when there's none) and its error, if any
+export interface RecordingInfo {
+  startedAt: number | null
+  error: string
+}
+export const NOT_RECORDING: RecordingInfo = { startedAt: null, error: '' }
 export type AudioSource = 'mic' | 'system' | 'both'
 // A phrase as Rust sends it: transcribed, labeled, echo already dropped
 export type NativeSegment = Extract<NativeAudioEvent, { type: 'segment' }>

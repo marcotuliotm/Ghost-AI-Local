@@ -1,6 +1,7 @@
-import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, it, expect, vi } from 'vitest'
+import { render, screen, fireEvent, act } from '@testing-library/react'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { CompactView } from '../components/CompactView'
+import type { RecordingInfo } from '../hooks/useNativeAudioGraph'
 import type { ChatMessage } from '../types'
 
 const msg = (role: ChatMessage['role'], content: string, extra: Partial<ChatMessage> = {}): ChatMessage =>
@@ -40,6 +41,36 @@ describe('CompactView', () => {
     expect(window.ghostAPI.setIgnoreMouse).toHaveBeenLastCalledWith(true)
     unmount()
     expect(window.ghostAPI.setIgnoreMouse).toHaveBeenLastCalledWith(false)
+  })
+
+  describe('recording status', () => {
+    const card = (recording?: RecordingInfo) =>
+      <CompactView messages={[]} isStreaming={false} recording={recording} onExpand={vi.fn()} shortcutLabel="Cmd+Shift+M" />
+
+    afterEach(() => vi.useRealTimers())
+
+    it('should say when nothing is being recorded and how to start', () => {
+      render(card())
+      expect(screen.getByText('Not recording')).toBeInTheDocument()
+      expect(screen.getByText(/expand \(Cmd\+Shift\+M\) and start recording/)).toBeInTheDocument()
+      expect(screen.queryByText(/recording keeps running/)).toBeNull()
+    })
+
+    it('should count the recording time, including what passed before the card opened', () => {
+      vi.useFakeTimers()
+      render(card({ startedAt: Date.now() - 65_000, error: '' }))
+      expect(screen.getByText('1:05')).toBeInTheDocument()
+      act(() => { vi.advanceTimersByTime(2000) })
+      expect(screen.getByText('1:07')).toBeInTheDocument()
+      expect(screen.getByText(/recording keeps running/)).toBeInTheDocument()
+    })
+
+    it('should show a capture error instead of claiming that it records', () => {
+      render(card({ startedAt: Date.now(), error: 'The stream stopped. It keeps stopping: press Stop, then start again.' }))
+      expect(screen.getByRole('alert')).toHaveTextContent('press Stop, then start again')
+      expect(screen.getByText('Recording problem')).toBeInTheDocument()
+      expect(screen.queryByText('0:00')).toBeNull()
+    })
   })
 
   it('should expand', () => {

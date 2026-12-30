@@ -1,6 +1,7 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import App from '../App'
+import { nativeAudio, segment } from './fixtures'
 
 // App uses useGhostAI which calls window.ghostAPI methods on mount.
 // The setup.ts file mocks all ghostAPI methods.
@@ -198,6 +199,30 @@ describe('App', () => {
       act(() => toggle())
       expect(screen.queryByTestId('compact-view')).toBeNull()
     })
+  })
+
+  it('should show the recording in compact mode, its errors and its end', async () => {
+    window.ghostAPI.settingsLoad = vi.fn().mockResolvedValue({ settings: { onboardingCompleted: true } })
+    window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready' })
+    window.ghostAPI.whisperLoad = vi.fn().mockResolvedValue({ status: 'ready' })
+    render(<App />)
+    const record = await screen.findByTitle(/^Transcribe:/)
+    await waitFor(() => expect(record).toBeEnabled())
+    fireEvent.click(record)
+    const stop = await screen.findByTitle('Stop')
+
+    fireEvent.click(screen.getByTitle('Compact mode (Cmd+Shift+M)'))
+    const card = within(screen.getByTestId('compact-view'))
+    expect(card.getByText('Recording')).toBeInTheDocument()
+
+    act(() => nativeAudio().emit({ type: 'error', message: 'Capture stopped' }))
+    expect(card.getByRole('alert')).toHaveTextContent('Capture stopped')
+    act(() => nativeAudio().emit(segment('system', 'Back again')))
+    expect(card.queryByRole('alert')).toBeNull()
+    expect(card.getByText('Recording')).toBeInTheDocument()
+
+    fireEvent.click(stop)
+    expect(await card.findByText('Not recording')).toBeInTheDocument()
   })
 
   describe('documents', () => {
