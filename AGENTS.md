@@ -300,6 +300,8 @@ The **Coach** button reviews the grammar of what the user said. `AudioCapture` k
 
 **Restarts:** a dropped capture restarts by itself without clearing the transcript, Auto or the duration (`schedule_restart` in `main.rs`): on a capture error (ScreenCaptureKit stops streams, e.g. after ~20 minutes) or when the mic delivers nothing for 5 s; at most 3 a minute.
 
+**No unattended recording:** the capture lives in Rust, so it would outlive the page that shows it. When the main window's page loads again (`unattended_guard`) or its WebKit process dies (`page_process_died`, macOS, which also reloads the page), `stop_unattended` in `main.rs` stops the capture, drops the audio not yet transcribed (`Pipeline::discard`) and aborts streaming replies. Checked by `unattendedRecording.test.ts`.
+
 **Microphone permission:** macOS doesn't fail a capture without the Microphone permission — it delivers exact zeros. So `useNativeAudioGraph.start` calls `requestMicPermission` before a Mic/Both recording (the prompt shows the first time; denied stops with an error), and `watch_capture` emits a warning `listen-event` once if the mic has sent only exact zeros for 4 s since the recording started (never after it delivered real sound).
 
 ### Whisper model and language selection

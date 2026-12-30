@@ -728,6 +728,32 @@ async fn audio_stop(app: AppHandle) {
     }
 }
 
+/// The page that started them is gone (its process crashed, or it loaded
+/// again), and with it the transcript, the Stop button and the recording
+/// indicator. Nothing may keep listening to the microphone or the call behind
+/// a window that shows no recording: stop the capture, drop the audio not yet
+/// transcribed and abort the replies nobody will read.
+fn stop_unattended(app: &AppHandle) {
+    let app = app.clone();
+    // Not on the main thread: a restarting capture may hold the lock
+    std::thread::spawn(move || {
+        // The first page can load before `setup` creates the state
+        let Some(state) = app.try_state::<AppState>() else { return };
+        for cancel in state.streams.lock().unwrap().values() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        let taken = state.listening.lock().unwrap().take();
+        if let Some((capture, pipeline)) = taken {
+            pipeline.discard();
+            state.labeler.clear();
+            if let Some(capture) = capture {
+                capture.stop();
+            }
+            eprintln!("[audio] the page is gone: recording stopped");
+        }
+    });
+}
+
 // --- Importing the Electron app's sessions ---
 
 fn imported_list(state: &AppState) -> PathBuf {
@@ -996,16 +1022,47 @@ fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
+/// A recording never outlives the page that shows it (`stop_unattended`)
+fn unattended_guard<R: tauri::Runtime>(on_new_page: fn(&AppHandle<R>)) -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("unattended-guard")
+        .on_page_load(move |webview, payload| {
+            if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
+                on_new_page(webview.app_handle());
+            }
+        })
+        .build()
+}
+
+/// WebKit's page process died (crash, out of memory): the window is blank and
+/// can't stop anything itself. Stop the recording, then show the app again,
+/// unless it just died too (a page that crashes on load must not loop).
+#[cfg(target_os = "macos")]
+fn page_process_died(webview: &tauri::Webview) {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    if webview.label() != "main" {
+        return;
+    }
+    stop_unattended(webview.app_handle());
+    let previous = LAST.lock().unwrap_or_else(|e| e.into_inner()).replace(Instant::now());
+    if previous.is_none_or(|t| t.elapsed() > Duration::from_secs(10)) {
+        let _ = webview.reload();
+    }
+}
+
 fn main() {
     // Started by ourselves to read one PDF (pdf.rs): no window, no app state
     if std::env::args_os().nth(1).is_some_and(|a| a == ghost_ai::pdf::WORKER_ARG) {
         ghost_ai::pdf::worker();
     }
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(page_process_died);
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(navigation_guard())
+        .plugin(unattended_guard(stop_unattended))
         .manage(desktop::DesktopState::default())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
