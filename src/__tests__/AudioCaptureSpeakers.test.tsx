@@ -275,3 +275,20 @@ describe('AudioCapture Coach', () => {
     expect(onCoach).toHaveBeenCalledWith('I agree with you')
   })
 })
+
+// jsdom has no layout, so this guards the classes: at the minimum window width
+// with a large font, Save / Clear and the Auto interval were cut off the window
+describe('AudioCapture in a narrow window', () => {
+  it('should wrap the controls and the transcript actions instead of cutting them off', async () => {
+    renderCapture({ onNotes: vi.fn(), onCoach: vi.fn() })
+    await startRecording('Both', { speakers: false })
+    await say('mic', 'We start on Monday.')
+
+    const actions = await screen.findByTestId('transcript-actions')
+    expect(actions).toHaveClass('flex-wrap', 'whitespace-nowrap')
+    expect(actions).toContainElement(screen.getByText('Clear'))
+    const controls = screen.getByTestId('audio-controls')
+    expect(controls).toHaveClass('flex-wrap')
+    expect(controls).toContainElement(screen.getByText('Auto'))
+  })
+})
