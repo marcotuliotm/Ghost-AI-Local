@@ -22,7 +22,8 @@ export const ChatInput = forwardRef<HTMLInputElement, ChatInputProps>(
     useEffect(() => {
       if (!isStreaming || !onStop) return
       const handleKey = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') onStop()
+        // A held Esc that just closed a panel must not stop the reply too
+        if (e.key === 'Escape' && !e.repeat) onStop()
       }
       window.addEventListener('keydown', handleKey)
       return () => window.removeEventListener('keydown', handleKey)

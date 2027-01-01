@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import type { ChatMessage, ModelInfo, Settings } from '../types'
 import { ChatInput } from './ChatInput'
 import { MessageBubble } from './MessageBubble'
@@ -54,6 +55,8 @@ interface OverlayProps {
   onOpenDocuments?: () => void
   // Open the session history panel
   onOpenHistory?: () => void
+  // A global shortcut needs the chat while another view may cover it
+  onShowChat?: (shortcut: 'focusInput' | 'screenshot') => void
   sendMessage: (content: string, screenshot?: string, options?: SendMessageOptions) => void
   askSuggestion: (context: string) => void
   analyzeScreenshot: () => void
@@ -82,6 +85,7 @@ export function Overlay({
   onCompact,
   onOpenDocuments,
   onOpenHistory,
+  onShowChat,
   sendMessage,
   analyzeScreenshot,
   analyzeScreenshotCrop,
@@ -143,19 +147,22 @@ export function Overlay({
   // Focus input on shortcut
   useEffect(() => {
     const removeFocusListener = window.ghostAPI.onFocusInput(() => {
+      // A hidden field can't take the focus: show the chat first
+      flushSync(() => onShowChat?.('focusInput'))
       inputRef.current?.focus()
     })
     return () => removeFocusListener()
-  }, [])
+  }, [onShowChat])
 
   // Handle screenshot event from global shortcut
   useEffect(() => {
     const removeScreenshotListener = window.ghostAPI.onScreenshotCaptured((dataUrl: string) => {
+      onShowChat?.('screenshot')
       // Use the already-captured screenshot directly, don't capture again
       sendFromUser('Analyze this screenshot and tell me what is happening. Give suggestions if it is a conversation, code, or presentation.', dataUrl)
     })
     return () => removeScreenshotListener()
-  }, [sendFromUser])
+  }, [sendFromUser, onShowChat])
 
   // Save conversation to .txt file
   const handleSaveConversation = useCallback(async () => {

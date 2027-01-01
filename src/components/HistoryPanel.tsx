@@ -6,6 +6,7 @@ import { notesDocument } from '../lib/notes'
 import { fileStamp } from '../lib/filename'
 import { SESSION_SAVE_DELAY_MS } from '../hooks/useSessionHistory'
 import { useConfirmClick } from '../hooks/useConfirmClick'
+import { useEscape } from '../hooks/useEscape'
 
 interface HistoryPanelProps {
   settings: Settings
@@ -29,7 +30,7 @@ function summaryLine(s: SessionSummary): string {
 
 function BackButton({ onClick, title }: { onClick: () => void; title: string }) {
   return (
-    <button onClick={onClick} className="p-1 rounded hover:bg-ghost-fill-strong transition-colors no-drag" title={title} aria-label={title}>
+    <button onClick={onClick} className="p-1 rounded hover:bg-ghost-fill-strong transition-colors no-drag" title={`${title} (Esc)`} aria-label={title}>
       <svg className="w-4 h-4 text-ghost-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
       </svg>
@@ -88,6 +89,19 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
     const { session } = await window.ghostAPI.sessionsGet(id)
     if (session) setOpen(session)
   }
+
+  const closeSession = () => {
+    cancel()
+    setDeleteError(null)
+    setOpen(null)
+  }
+
+  // Esc goes back one step: session → list → (search cleared) → chat
+  useEscape(() => {
+    if (open) closeSession()
+    else if (query) setQuery('')
+    else onBack()
+  })
 
   // A file that couldn't be deleted is still on this machine: say so
   const runDelete = async (what: string, call: () => Promise<{ success: boolean; error?: string }>) => {
@@ -165,7 +179,7 @@ export function HistoryPanel({ settings, updateSettings, onBack }: HistoryPanelP
       <div className="w-full h-full flex flex-col glass overflow-hidden animate-fade-in" data-testid="history-session">
         <div className="toolbar">
           <div className="flex items-center gap-2 min-w-0">
-            <BackButton onClick={() => { cancel(); setDeleteError(null); setOpen(null) }} title="Back to history" />
+            <BackButton onClick={closeSession} title="Back to history" />
             <span className="text-body font-semibold text-ghost-text truncate" title={open.title}>{open.title}</span>
           </div>
           <div className="flex items-center gap-1 no-drag flex-shrink-0">
