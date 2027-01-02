@@ -178,6 +178,8 @@ export type NativeAudioEvent =
       // mic text shown just before that was this phrase's echo (Both mode)
       retract?: string
     }
+  // The audio is in another language than the chosen one ('portuguese'; once per recording)
+  | { type: 'language'; detected: string }
   | { type: 'skipped'; channel: 'mic' | 'system'; reason: string }
   | { type: 'error'; message: string }
   | { type: 'stopped' }

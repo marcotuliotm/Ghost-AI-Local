@@ -60,6 +60,8 @@ export function useNativeAudioGraph(api: NativeAudioAPI, { onSegment, maxSegment
   const [errorMsg, setErrorMsg] = useState('')
   const [audioLevel, setAudioLevel] = useState(0)
   const [duration, setDuration] = useState(0)
+  // Language heard when it isn't the chosen one; until the next recording
+  const [otherLanguage, setOtherLanguage] = useState<string | null>(null)
 
   const onSegmentRef = useRef(onSegment)
   onSegmentRef.current = onSegment
@@ -84,6 +86,9 @@ export function useNativeAudioGraph(api: NativeAudioAPI, { onSegment, maxSegment
         levelsRef.current[e.channel] = levelFromRms(e.rms)
         setAudioLevel(Math.max(...Object.values(levelsRef.current)))
         break
+      case 'language':
+        setOtherLanguage(e.detected)
+        break
       case 'error':
         setErrorMsg(e.message)
         break
@@ -92,6 +97,7 @@ export function useNativeAudioGraph(api: NativeAudioAPI, { onSegment, maxSegment
 
   const start = useCallback(async (source: AudioSource, onStarted?: () => void) => {
     setErrorMsg('')
+    setOtherLanguage(null)
     setStatus('requesting')
     const { maxSegmentSeconds: max, whisperModel: model, language: lang } = optsRef.current
     try {
@@ -127,5 +133,5 @@ export function useNativeAudioGraph(api: NativeAudioAPI, { onSegment, maxSegment
   }, [api])
 
   // A dropped capture is restarted on the Rust side (main.rs, schedule_restart)
-  return { status, errorMsg, setErrorMsg, audioLevel, duration, start, stop, finish }
+  return { status, errorMsg, setErrorMsg, audioLevel, duration, otherLanguage, start, stop, finish }
 }

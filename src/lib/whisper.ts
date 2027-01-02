@@ -46,6 +46,12 @@ export function isTranscriptionLanguage(id: unknown): id is string {
   return typeof id === 'string' && TRANSCRIPTION_LANGUAGES.some(l => l.id === id)
 }
 
+// Display name of a Whisper language ('portuguese' → 'Portuguese'), also for
+// the ones the UI doesn't offer
+export function languageLabel(id: string): string {
+  return TRANSCRIPTION_LANGUAGES.find(l => l.id === id)?.label ?? id.charAt(0).toUpperCase() + id.slice(1)
+}
+
 // `.en` checkpoints are English-only: they have no language/task tokens.
 export function isEnglishOnlyModel(modelId: string): boolean {
   return modelId.endsWith('.en')

@@ -22,6 +22,7 @@ extern "C" {
     fn ghost_whisper_n_segments(ctx: *mut c_void) -> c_int;
     fn ghost_whisper_segment_text(ctx: *mut c_void, i: c_int) -> *const c_char;
     fn ghost_whisper_language(ctx: *mut c_void) -> *const c_char;
+    fn ghost_whisper_detect_language(ctx: *mut c_void, n_threads: c_int, code: *mut *const c_char, prob: *mut f32) -> *const c_char;
     fn ghost_whisper_free(ctx: *mut c_void);
 }
 
@@ -82,6 +83,16 @@ pub fn is_hallucination(text: &str) -> bool {
         || lower.starts_with('(') && lower.ends_with(')') // (silence)
 }
 
+#[derive(Debug, Clone)]
+pub struct HeardLanguage {
+    /// "pt"
+    pub code: String,
+    /// "portuguese" (a TRANSCRIPTION_LANGUAGES id when the UI offers it)
+    pub name: String,
+    /// 0-1
+    pub probability: f32,
+}
+
 /// A loaded Whisper model. Used from one thread at a time (the pipeline's
 /// transcription thread owns it).
 pub struct Transcriber {
@@ -139,6 +150,27 @@ impl Transcriber {
             if p.is_null() { String::new() } else { CStr::from_ptr(p).to_string_lossy().to_string() }
         };
         Ok((text.trim().to_string(), used))
+    }
+
+    /// The language spoken in the audio just transcribed, even when it was
+    /// transcribed as another one. None for `.en` models (they can't tell).
+    pub fn heard_language(&mut self) -> Option<HeardLanguage> {
+        if self.english_only {
+            return None;
+        }
+        let mut code = std::ptr::null();
+        let mut probability = 0.0;
+        unsafe {
+            let name = ghost_whisper_detect_language(self.ctx, threads(), &mut code, &mut probability);
+            if name.is_null() || code.is_null() {
+                return None;
+            }
+            Some(HeardLanguage {
+                code: CStr::from_ptr(code).to_string_lossy().to_string(),
+                name: CStr::from_ptr(name).to_string_lossy().to_string(),
+                probability,
+            })
+        }
     }
 }
 
