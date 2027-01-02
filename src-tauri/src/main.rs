@@ -74,8 +74,10 @@ impl AppState {
         models::model_dirs(&self.data_dir.join("llm-models"))
     }
     fn sessions(&self) -> &SessionStore {
-        self.sessions
-            .get_or_init(|| SessionStore::new(Vault::new(self.data_dir.join("sessions"), vault::system_key())))
+        self.sessions.get_or_init(|| {
+            SessionStore::new(Vault::new(self.data_dir.join("sessions"), vault::system_key()))
+                .with_legacy(electron_data_dirs(), imported_list(self))
+        })
     }
     fn whisper_dir(&self) -> PathBuf {
         whisper::models_dir(&self.data_dir)

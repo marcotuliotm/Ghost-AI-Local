@@ -19,7 +19,7 @@ use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
 use base64::Engine as _;
 use serde_json::Value;
 
-use crate::vault::is_valid_id;
+use crate::vault::{is_valid_id, remove_if_there};
 
 type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
 
@@ -48,6 +48,23 @@ pub fn find(data_dirs: &[PathBuf], skip: &BTreeSet<String>) -> Vec<(String, Path
     }
     out.sort();
     out
+}
+
+/// Deletes the Electron app's files of session `id` in every folder of
+/// `data_dirs`, half-written ones included. An error means one is still there.
+pub fn remove_copies(data_dirs: &[PathBuf], id: &str) -> Result<(), String> {
+    if !is_valid_id(id) {
+        return Err("Invalid session id".into());
+    }
+    let mut result = Ok(());
+    for dir in data_dirs {
+        for name in [format!("{id}.json"), format!("{id}.json.tmp")] {
+            if let Err(e) = remove_if_there(&dir.join("sessions").join(name)) {
+                result = Err(format!("the Electron version's copy could not be deleted: {e}"));
+            }
+        }
+    }
+    result
 }
 
 /// Session JSON of one Electron file: plain, or decrypted with one of
@@ -157,6 +174,29 @@ mod tests {
         assert_eq!(session["title"], "Imported");
         assert_eq!(read(&file, &[b"wrong".to_vec()]), None);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn removes_only_the_copies_of_one_session() {
+        let (a, b) = (temp_dir("rm-a"), temp_dir("rm-b"));
+        let other = "1a2b3c4d-1111-4222-8333-444455556666";
+        for dir in [&a, &b] {
+            for name in [format!("{ID}.json"), format!("{ID}.json.tmp"), format!("{other}.json")] {
+                fs::write(dir.join("sessions").join(name), "{}").unwrap();
+            }
+        }
+        fs::write(a.join("settings.json"), "{}").unwrap();
+        let dirs = [a.clone(), b.clone(), a.join("missing")];
+        assert!(remove_copies(&dirs, "../settings").is_err());
+        assert_eq!(remove_copies(&dirs, ID), Ok(()));
+        assert_eq!(remove_copies(&dirs, ID), Ok(())); // already gone
+        for dir in [&a, &b] {
+            let left: Vec<_> = fs::read_dir(dir.join("sessions")).unwrap().map(|e| e.unwrap().file_name()).collect();
+            assert_eq!(left, [format!("{other}.json").as_str()]);
+        }
+        assert!(a.join("settings.json").exists());
+        fs::remove_dir_all(&a).unwrap();
+        fs::remove_dir_all(&b).unwrap();
     }
 
     #[test]

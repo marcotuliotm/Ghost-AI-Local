@@ -141,7 +141,7 @@ The UI is React + TypeScript in the system WebView; the backend is Rust (Tauri 2
 
 **`npm run dev` fails with "failed to run 'cargo metadata'"** (from source) — Rust isn't on the terminal's PATH. Run `source "$HOME/.cargo/env"` (or open a new terminal after installing rustup) and try again.
 
-**Sessions from the old Electron version** — History > **Import** (macOS asks once for the Keychain item "ghost-ai Safe Storage").
+**Sessions from the old Electron version** — History > **Import** (macOS asks once for the Keychain item "ghost-ai Safe Storage"). Deleting an imported session also deletes the old version's copy of it.
 
 ---
 

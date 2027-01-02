@@ -6,12 +6,14 @@
 //! disk), the search and the "deleted this run" rule live here.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::Serialize;
 use serde_json::{Number, Value};
 use unicode_normalization::UnicodeNormalization;
 
+use crate::legacy;
 use crate::vault::{is_valid_id, Vault};
 
 const SNIPPET_RADIUS: usize = 60;
@@ -286,11 +288,23 @@ pub struct SessionStore {
     /// Deleted this run: the UI may still hold that session open and save it
     /// again on the next change; refusing lets it start a new one instead
     deleted: Mutex<HashSet<String>>,
+    /// The Electron app's data folders: an imported session still has its
+    /// original there, which goes when the session is deleted
+    legacy_dirs: Vec<PathBuf>,
+    /// The list of imported ids (`legacy::load_imported`)
+    legacy_imported: PathBuf,
 }
 
 impl SessionStore {
     pub fn new(vault: Vault) -> Self {
-        Self { vault, sessions: Mutex::new(None), deleted: Mutex::new(HashSet::new()) }
+        Self { vault, sessions: Mutex::new(None), deleted: Mutex::new(HashSet::new()), legacy_dirs: Vec::new(), legacy_imported: PathBuf::new() }
+    }
+
+    /// Deleting a session also deletes the copy the Electron app left in `dirs`
+    pub fn with_legacy(mut self, dirs: Vec<PathBuf>, imported: PathBuf) -> Self {
+        self.legacy_dirs = dirs;
+        self.legacy_imported = imported;
+        self
     }
 
     pub fn encrypted(&self) -> bool {
@@ -351,8 +365,11 @@ impl SessionStore {
     /// Deletes the file, then forgets the session. When the file can't be
     /// deleted the session stays listed and the error is returned: saying it's
     /// gone would leave a conversation on disk that comes back on the next start.
+    /// The Electron app's copy of an imported session goes first: it is the same
+    /// conversation, and in plain text if it was saved before encryption.
     pub fn delete(&self, id: &str) -> Result<(), String> {
         self.with_sessions(|map| {
+            legacy::remove_copies(&self.legacy_dirs, id)?;
             self.vault.remove(id)?;
             map.remove(id);
             self.deleted.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string());
@@ -360,10 +377,24 @@ impl SessionStore {
         })
     }
 
-    /// Deletes every session file; sessions whose file is still there stay listed
+    /// Deletes every session file; sessions whose file is still there stay listed.
+    /// The Electron app's copies of the imported sessions go too, including those
+    /// of sessions deleted here earlier. Its sessions that were never imported
+    /// (still offered by Import) are not touched.
     pub fn delete_all(&self) -> Result<(), String> {
         self.with_sessions(|map| {
-            let result = self.vault.remove_all();
+            let mut ids: HashSet<String> = map.keys().cloned().collect();
+            ids.extend(legacy::load_imported(&self.legacy_imported).into_iter().filter(|id| is_valid_id(id)));
+            // A session whose copy is still there is kept, so it can be deleted again
+            let mut keep = HashSet::new();
+            let mut copies = Ok(());
+            for id in ids {
+                if let Err(e) = legacy::remove_copies(&self.legacy_dirs, &id) {
+                    copies = Err(e);
+                    keep.insert(id);
+                }
+            }
+            let result = self.vault.remove_all(&keep).and(copies);
             let mut deleted = self.deleted.lock().unwrap_or_else(|e| e.into_inner());
             map.retain(|id, _| {
                 let kept = self.vault.exists(id);
@@ -387,7 +418,8 @@ impl SessionStore {
                     out.failed += 1;
                     continue;
                 };
-                if map.contains_key(id) {
+                // Already here, or deleted while the import was reading the files
+                if map.contains_key(id) || self.deleted.lock().unwrap_or_else(|e| e.into_inner()).contains(id) {
                     out.done.push(id.clone());
                     continue;
                 }
@@ -602,6 +634,71 @@ mod tests {
         });
         assert!(!s.vault.exists(ID));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    const ID3: &str = "2b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2b";
+
+    /// A store with ID and ID2 imported from an Electron folder that also
+    /// holds ID3, never imported. Returns (base folder, Electron sessions folder, store).
+    fn imported_store(name: &str) -> (PathBuf, PathBuf, SessionStore) {
+        let base = temp_dir(name);
+        let old = base.join("electron").join("sessions");
+        std::fs::create_dir_all(&old).unwrap();
+        for id in [ID, ID2, ID3] {
+            std::fs::write(old.join(format!("{id}.json")), raw(json!({ "id": id })).to_string()).unwrap();
+        }
+        let list = base.join("imported.json");
+        let s = store(&base.join("sessions")).with_legacy(vec![base.join("electron")], list.clone());
+        let items = [ID, ID2].map(|id| (id.to_string(), std::fs::read_to_string(old.join(format!("{id}.json"))).unwrap()));
+        let done = s.import(&items).done;
+        assert_eq!(done.len(), 2);
+        legacy::save_imported(&list, &done.into_iter().collect()).unwrap();
+        (base, old, s)
+    }
+
+    fn files(dir: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn deleting_an_imported_session_deletes_the_electron_copy() {
+        let (base, old, s) = imported_store("legacy-delete");
+        s.delete(ID).unwrap();
+        assert_eq!(files(&old), [format!("{ID2}.json"), format!("{ID3}.json")]);
+        // An import that had already read the file doesn't bring it back
+        let res = s.import(&[(ID.to_string(), raw(json!({})).to_string())]);
+        assert_eq!((res.imported, res.failed, res.done.len()), (0, 0, 1));
+        assert!(s.get(ID).is_none() && !s.vault.exists(ID));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn deleting_all_leaves_only_electron_sessions_never_imported() {
+        let (base, old, s) = imported_store("legacy-delete-all");
+        // Deleted by an older version, which left the Electron copy behind
+        s.vault.remove(ID).unwrap();
+        s.sessions.lock().unwrap().as_mut().unwrap().remove(ID);
+        s.delete_all().unwrap();
+        assert_eq!(files(&old), [format!("{ID3}.json")]);
+        assert!(s.search("").is_empty());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_session_whose_electron_copy_stays_is_not_reported_as_deleted() {
+        let (base, old, s) = imported_store("legacy-delete-fails");
+        block_delete(&old, ID);
+        assert!(s.delete(ID).unwrap_err().contains("Electron"));
+        assert!(s.get(ID).is_some() && s.vault.exists(ID));
+        assert!(s.delete_all().unwrap_err().contains("Electron"));
+        let left: Vec<String> = s.search("").into_iter().map(|x| x.id).collect();
+        assert_eq!(left, [ID]);
+        std::fs::remove_dir(old.join(format!("{ID}.json"))).unwrap();
+        s.delete_all().unwrap(); // trying again works
+        assert!(s.search("").is_empty());
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
