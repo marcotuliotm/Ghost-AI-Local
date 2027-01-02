@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { Overlay } from './components/Overlay'
 import { SettingsPanel } from './components/Settings'
 import { HelpPanel } from './components/HelpPanel'
@@ -12,6 +12,8 @@ import { formatAccelerator, isMacPlatform } from './lib/shortcuts'
 
 // 'models' is Settings scrolled to the model downloads
 type View = 'overlay' | 'settings' | 'models' | 'help' | 'compact' | 'onboarding' | 'documents' | 'history'
+
+const isSettings = (view: View) => view === 'settings' || view === 'models'
 
 export default function App() {
   const [view, setView] = useState<View>('overlay')
@@ -47,9 +49,21 @@ export default function App() {
     window.ghostAPI.setCompactMode(isCompact)
   }, [isCompact])
 
+  // What the compact card was opened over. Expanding goes back to Settings and
+  // the setup, which aren't finished until the user says so; the rest to the chat.
+  const behindCompact = useRef<View>('overlay')
+  useEffect(() => {
+    if (!isCompact) behindCompact.current = view
+  }, [view, isCompact])
+
   const toggleCompact = useCallback(() => {
-    setView(v => (v === 'compact' ? 'overlay' : 'compact'))
+    setView(v => {
+      if (v !== 'compact') return 'compact'
+      const behind = behindCompact.current
+      return isSettings(behind) || behind === 'onboarding' ? behind : 'overlay'
+    })
   }, [])
+  const panel = isCompact ? behindCompact.current : view
 
   useEffect(() => {
     const removeSettingsListener = window.ghostAPI.onOpenSettings(() => setView('settings'))
@@ -112,16 +126,19 @@ export default function App() {
           onBack={() => setView('overlay')}
         />
       )}
-      {(view === 'settings' || view === 'models') && (
-        <SettingsPanel
-          settings={settings}
-          models={ghostAI.models}
-          onUpdateSettings={updateSettings}
-          onBack={() => setView('overlay')}
-          onRefreshModels={ghostAI.fetchModels}
-          showModels={view === 'models'}
-          shortcutErrors={ghostAI.shortcutErrors}
-        />
+      {/* Stays mounted (hidden) under the compact card: its edits are local until Save */}
+      {isSettings(panel) && (
+        <div className={isCompact ? 'hidden' : 'w-full h-full'}>
+          <SettingsPanel
+            settings={settings}
+            models={ghostAI.models}
+            onUpdateSettings={updateSettings}
+            onBack={() => setView('overlay')}
+            onRefreshModels={ghostAI.fetchModels}
+            showModels={panel === 'models'}
+            shortcutErrors={ghostAI.shortcutErrors}
+          />
+        </div>
       )}
       {view === 'help' && (
         <HelpPanel

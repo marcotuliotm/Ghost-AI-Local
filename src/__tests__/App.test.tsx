@@ -208,6 +208,70 @@ describe('App', () => {
       act(() => toggle())
       expect(screen.queryByTestId('compact-view')).toBeNull()
     })
+
+    describe('from a panel', () => {
+      let toggle: () => void = () => {}
+      let openSettings: () => void = () => {}
+      const renderWith = async (settings: object | null) => {
+        window.ghostAPI.onToggleCompact = vi.fn().mockImplementation(cb => { toggle = cb; return () => {} })
+        window.ghostAPI.onOpenSettings = vi.fn().mockImplementation(cb => { openSettings = cb; return () => {} })
+        window.ghostAPI.settingsLoad = vi.fn().mockResolvedValue({ settings })
+        render(<App />)
+        await waitFor(() => expect(window.ghostAPI.settingsSave).toHaveBeenCalled())
+      }
+
+      it('should go back to Settings with the unsaved edits', async () => {
+        await renderWith({ onboardingCompleted: true })
+        fireEvent.click(screen.getByTitle('Settings'))
+        fireEvent.change(screen.getByLabelText('System prompt'), { target: { value: 'My long prompt' } })
+
+        act(() => toggle())
+        expect(screen.getByTestId('compact-view')).toBeInTheDocument()
+        expect(screen.getByLabelText('System prompt').closest('.hidden')).not.toBeNull()
+
+        act(() => toggle())
+        expect(screen.queryByTestId('compact-view')).toBeNull()
+        const prompt = screen.getByLabelText('System prompt')
+        expect(prompt).toHaveValue('My long prompt')
+        expect(prompt.closest('.hidden')).toBeNull()
+        expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+
+        fireEvent.click(screen.getByText('Save'))
+        await waitFor(() => expect(JSON.stringify(vi.mocked(window.ghostAPI.settingsSave).mock.lastCall)).toContain('My long prompt'))
+
+        // Settings is closed now: the card goes back to the chat
+        act(() => toggle())
+        act(() => toggle())
+        expect(screen.queryByLabelText('System prompt')).toBeNull()
+      })
+
+      it('should keep the edits when Settings is opened from the tray over the card', async () => {
+        await renderWith({ onboardingCompleted: true })
+        fireEvent.click(screen.getByTitle('Settings'))
+        fireEvent.change(screen.getByLabelText('System prompt'), { target: { value: 'My long prompt' } })
+        act(() => toggle())
+        act(() => openSettings())
+        expect(screen.queryByTestId('compact-view')).toBeNull()
+        expect(screen.getByLabelText('System prompt')).toHaveValue('My long prompt')
+      })
+
+      it('should go back to the unfinished setup', async () => {
+        await renderWith(null)
+        expect(await screen.findByText('Welcome to Ghost AI')).toBeInTheDocument()
+        act(() => toggle())
+        expect(screen.queryByText('Welcome to Ghost AI')).toBeNull()
+        act(() => toggle())
+        expect(screen.getByText('Welcome to Ghost AI')).toBeInTheDocument()
+      })
+
+      it('should go back to the chat from Help', async () => {
+        await renderWith({ onboardingCompleted: true })
+        fireEvent.click(screen.getByTitle('Help - Shortcuts & buttons'))
+        act(() => toggle())
+        act(() => toggle())
+        expect(screen.queryByText('Keyboard Shortcuts')).toBeNull()
+      })
+    })
   })
 
   it('should show the recording in compact mode, its errors and its end', async () => {
