@@ -454,8 +454,9 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
         </div>
       )}
 
-      {/* Source selector + main controls */}
-      <div className="flex items-center gap-2">
+      {/* Source selector + main controls. Wraps: in a narrow window or with a
+          large font the toggles go to a second line instead of off the window */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="audio-controls">
         {/* Audio source toggle (not while recording) — macOS segmented control style */}
         {notRecording && whisperReady && (
           <div className="flex gap-0.5 p-0.5 rounded-full bg-ghost-fill">
@@ -561,7 +562,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
         )}
 
         {recordArmed && (
-          <span className="text-subhead text-ghost-warning-text" role="status">
+          <span className="min-w-0 flex-1 text-subhead text-ghost-warning-text" role="status">
             Click again to replace the transcript
           </span>
         )}
@@ -571,7 +572,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
         )}
 
         {status === 'idle' && whisperReady && !recordArmed && (
-          <span className="text-subhead text-ghost-text-tertiary truncate">
+          <span className="min-w-0 flex-1 text-subhead text-ghost-text-tertiary truncate">
             {sourceIcons[audioSource]}
           </span>
         )}
@@ -609,7 +610,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
                 >
                   -
                 </button>
-                <span className="text-footnote text-ghost-text-muted w-5 text-center" title="Interval between automatic sends to the model (seconds)">
+                <span className="text-footnote text-ghost-text-muted min-w-[1.25rem] px-0.5 text-center" title="Interval between automatic sends to the model (seconds)">
                   {autoSendInterval}s
                 </span>
                 <button
@@ -703,7 +704,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
               <button
                 onClick={handleNotes}
                 disabled={!isConnected}
-                className="px-1.5 py-0.5 rounded-full font-medium bg-amber-500/15 dark:bg-amber-500/25 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 disabled:opacity-30 transition-colors"
+                className="shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded-full font-medium bg-amber-500/15 dark:bg-amber-500/25 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 disabled:opacity-30 transition-colors"
               >
                 Generate notes
               </button>
@@ -718,7 +719,7 @@ export function AudioCapture({ onTranscription, onSummarize, onSummarizePT, onNo
             </div>
           )}
           {hasTranscript && (
-            <div className="flex gap-1">
+            <div className="flex flex-wrap gap-1 whitespace-nowrap" data-testid="transcript-actions">
               <button
                 onClick={handleSendTranscript}
                 disabled={!isConnected}
