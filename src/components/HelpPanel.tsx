@@ -1,3 +1,4 @@
+import { useEscape } from '../hooks/useEscape'
 import { DEFAULT_SHORTCUTS, formatAccelerator, isMacPlatform, type Shortcuts } from '../lib/shortcuts'
 
 interface HelpPanelProps {
@@ -7,6 +8,7 @@ interface HelpPanelProps {
 }
 
 export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }: HelpPanelProps) {
+  useEscape(onBack)
   const isMac = isMacPlatform()
   const keys = (action: keyof Shortcuts) => formatAccelerator(shortcuts[action] ?? DEFAULT_SHORTCUTS[action], isMac)
   return (
@@ -17,7 +19,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
           <button
             onClick={onBack}
             className="p-1 rounded hover:bg-ghost-fill-strong transition-colors no-drag"
-            title="Back"
+            title="Back (Esc)"
             aria-label="Back"
           >
             <svg className="w-4 h-4 text-ghost-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -38,6 +40,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
             <ShortcutRow label="Crop screen region & analyze" shortcut={keys('cropScreenshot')} />
             <ShortcutRow label="Focus text input" shortcut={keys('focusInput')} />
             <ShortcutRow label="Toggle compact mode" shortcut={keys('compactMode')} />
+            <ShortcutRow label="Back to the chat (Help, History, Documents)" shortcut="Esc" />
             <ShortcutRow label="Clear text input" shortcut="Esc" />
             <ShortcutRow label="Stop generating (while a reply streams)" shortcut="Esc" />
             <ShortcutRow label="Send message" shortcut="Enter" />

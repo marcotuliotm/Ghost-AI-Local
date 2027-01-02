@@ -51,6 +51,7 @@ Ghost-AI-Local/
 │   │   └── HelpPanel.tsx     # Help reference (shortcuts, buttons, descriptions)
 │   ├── hooks/
 │   │   ├── useGhostAI.ts     # Core hook: chat streaming, settings, connection check, token-budgeted history
+│   │   ├── useEscape.ts      # Esc in Help / History / Documents: goes back, before the hidden chat's Esc (stop the reply) sees it
 │   │   ├── useTranscriptContext.ts # Progressive transcript summary → per-request context
 │   │   ├── useNativeAudioGraph.ts # Capture driven by ghostAPI.nativeAudio: phrases arrive transcribed and labeled (speaker, question, echo retraction)
 │   │   ├── useDiarization.ts # Speakers mode: the switch, the speaker model's download/load, threshold and merges sent to Rust
@@ -420,6 +421,8 @@ Defaults (all configurable in Settings > Shortcuts; see "Configurable global sho
 | `Cmd+Shift+X` | Open a crop overlay on the screen under the pointer, capture the selected region, send to the model |
 | `Cmd+Shift+A` | Focus the chat text input (shows overlay if hidden) |
 | `Cmd+Shift+M` | Toggle compact mode |
+
+The focus and screenshot shortcuts go back to the chat from Help, History and Documents (`showChat` in `App.tsx`; the focus one also from the compact card). Settings and the first-run setup stay open: they may hold unsaved edits. Esc goes back from Help, History and Documents (`useEscape`).
 
 ## Testing
 

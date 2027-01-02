@@ -51,6 +51,16 @@ export default function App() {
     setView(v => (v === 'compact' ? 'overlay' : 'compact'))
   }, [])
 
+  // The focus and screenshot shortcuts work from any view that has nothing to
+  // lose: Settings may hold unsaved edits and the setup isn't finished. The
+  // compact card already shows the reply to a screenshot, so it stays.
+  const showChat = useCallback((shortcut: 'focusInput' | 'screenshot') => {
+    setView(v => {
+      if (v === 'help' || v === 'history' || v === 'documents') return 'overlay'
+      return v === 'compact' && shortcut === 'focusInput' ? 'overlay' : v
+    })
+  }, [])
+
   useEffect(() => {
     const removeSettingsListener = window.ghostAPI.onOpenSettings(() => setView('settings'))
     const removeCompactListener = window.ghostAPI.onToggleCompact(toggleCompact)
@@ -79,6 +89,7 @@ export default function App() {
           onRecordingChange={setRecording}
           onOpenDocuments={() => setView('documents')}
           onOpenHistory={() => setView('history')}
+          onShowChat={showChat}
         />
       </div>
       {view === 'compact' && (

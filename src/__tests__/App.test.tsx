@@ -241,7 +241,7 @@ describe('App', () => {
       await waitFor(() => expect(window.ghostAPI.settingsSave).toHaveBeenCalled())
       fireEvent.click(screen.getByTitle('Documents'))
       expect(await screen.findByText('No documents yet.')).toBeInTheDocument()
-      fireEvent.click(screen.getByTitle('Back'))
+      fireEvent.click(screen.getByTitle(/^Back/))
       expect(screen.queryByText('No documents yet.')).toBeNull()
     })
   })
