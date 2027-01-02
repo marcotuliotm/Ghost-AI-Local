@@ -42,3 +42,16 @@ export function mergeSettings(defaults: Settings, stored: unknown): Settings {
   merged.fontSize = Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(merged.fontSize)))
   return merged
 }
+
+const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
+
+/** Whether the Settings panel holds edits that weren't saved (undone edits don't count) */
+export function hasUnsavedEdits(local: Settings, saved: Settings): boolean {
+  return (Object.keys(local) as (keyof Settings)[]).some(key => !sameValue(local[key], saved[key]))
+}
+
+/** The panel's edits (`local` vs. `previous`) over settings that changed meanwhile */
+export function keepEdits(local: Settings, previous: Settings, next: Settings): Settings {
+  const edits = Object.entries(local).filter(([key, value]) => !sameValue(value, previous[key as keyof Settings]))
+  return { ...next, ...Object.fromEntries(edits) }
+}

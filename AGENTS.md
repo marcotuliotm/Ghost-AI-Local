@@ -47,7 +47,7 @@ Ghost-AI-Local/
 │   │   ├── BuiltInModels.tsx # Built-in engine: Gemma 4 catalog, download progress/cancel, Use, Delete, Add image support
 │   │   ├── Onboarding.tsx    # First-run setup: Gemma 4 download, mic / Screen Recording, Whisper download
 │   │   ├── ShortcutRecorder.tsx # Click-and-press recorder for a global shortcut
-│   │   ├── Settings.tsx      # Settings panel (model, context window, preset editor, appearance, Whisper model/language, transcription)
+│   │   ├── Settings.tsx      # Settings panel (model, context window, preset editor, appearance, Whisper model/language, transcription); edits stay local until Save, Back asks twice when there are any
 │   │   └── HelpPanel.tsx     # Help reference (shortcuts, buttons, descriptions)
 │   ├── hooks/
 │   │   ├── useGhostAI.ts     # Core hook: chat streaming, settings, connection check, token-budgeted history
@@ -56,7 +56,7 @@ Ghost-AI-Local/
 │   │   ├── useDiarization.ts # Speakers mode: the switch, the speaker model's download/load, threshold and merges sent to Rust
 │   │   ├── useAutoSend.ts    # Auto timer: sends only the new text, retries when declined
 │   │   ├── useSessionHistory.ts # Saves the current session (debounced, after streaming) while saveSessions is on
-│   │   ├── useConfirmClick.ts # Two-click confirmation for destructive buttons (History Delete / Delete all, Documents remove, model Delete, Clear chat / transcript, recording over a transcript)
+│   │   ├── useConfirmClick.ts # Two-click confirmation for destructive buttons (History Delete / Delete all, Documents remove, model Delete, Clear chat / transcript, recording over a transcript, leaving Settings with unsaved edits)
 │   │   ├── useStickToBottom.ts # Chat scroll: follows the newest text until the user scrolls up (Jump to latest)
 │   │   ├── useLlamaCpp.ts    # Built-in models: installed list, downloads, actions, image support
 │   │   └── useWhisper.ts     # Whisper model load/status/progress, model/language, reload detection
