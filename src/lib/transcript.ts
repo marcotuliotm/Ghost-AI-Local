@@ -76,3 +76,8 @@ export function transcriptSpeakers(segments: TranscriptSegment[], names: Speaker
   for (const s of segments) if (s.speaker) seen.add(displaySpeaker(s.speaker, names))
   return [...seen]
 }
+
+// Recording time: 75 → "1:15"
+export function formatDuration(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${(seconds % 60).toString().padStart(2, '0')}`
+}

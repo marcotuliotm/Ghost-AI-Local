@@ -77,7 +77,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
                 </svg>
               }
               label="History"
-              description="Saved sessions — transcript, chat and meeting notes — with text search, Export .md and Delete. Saving is off by default: turn on Save sessions there or in Settings > Privacy. Each session is titled by the local model after what the conversation is about. A session ends when you clear the chat or the transcript. Kept on this machine only, encrypted (key in the macOS Keychain); screenshots are never saved"
+              description="Saved sessions — transcript, chat and meeting notes — with text search, Export .md and Delete. Saving is off by default: turn on Save sessions there or in Settings > Privacy. Each session is titled by the local model after what the conversation is about. A session ends when you clear the chat or the transcript. Kept on this machine only, encrypted (key in the macOS Keychain); screenshots are never saved. Deleting a session imported from the Electron version also deletes that version's copy"
             />
             <ButtonRow
               icon={
@@ -86,7 +86,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
                 </svg>
               }
               label="Compact mode"
-              description={`Shrinks Ghost AI to a small card showing only the latest suggestion (${keys('compactMode')}). Clicks pass through the card to the app underneath; hover its top bar to drag or expand. Recording, Auto and Questions keep running`}
+              description={`Shrinks Ghost AI to a small card showing only the latest suggestion (${keys('compactMode')}). Clicks pass through the card to the app underneath; hover its top bar to drag or expand. Recording, Auto and Questions keep running; the top bar shows the recording time, or a warning if the recording has a problem`}
             />
             <ButtonRow
               icon={

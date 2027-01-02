@@ -8,6 +8,7 @@ import { useStickToBottom } from '../hooks/useStickToBottom'
 import { useConfirmClick } from '../hooks/useConfirmClick'
 import { useSessionHistory } from '../hooks/useSessionHistory'
 import type { SendMessageOptions } from '../hooks/useGhostAI'
+import type { RecordingInfo } from '../hooks/useNativeAudioGraph'
 import { usageRatio, type ContextUsage } from '../lib/context'
 import { isReasoningActive } from '../lib/llamacpp'
 import { fillSuggestReplyPrompt, getActivePreset } from '../lib/presets'
@@ -43,6 +44,9 @@ interface OverlayProps {
   models: ModelInfo[]
   settings: Settings
   settingsLoaded?: boolean
+  // The saved settings couldn't be read and the defaults are in use
+  settingsDamaged?: boolean
+  dismissSettingsDamaged?: () => void
   connectionError?: string | null
   queuedCount?: number
   stopGeneration?: () => void
@@ -50,6 +54,8 @@ interface OverlayProps {
   contextUsage?: ContextUsage | null
   // Switch to the compact card
   onCompact?: () => void
+  // The recording started, stopped or has a problem
+  onRecordingChange?: (recording: RecordingInfo) => void
   // Open the documents panel (local retrieval)
   onOpenDocuments?: () => void
   // Open the session history panel
@@ -75,11 +81,14 @@ export function Overlay({
   models,
   settings,
   settingsLoaded = true,
+  settingsDamaged = false,
+  dismissSettingsDamaged,
   connectionError = null,
   queuedCount = 0,
   stopGeneration,
   contextUsage = null,
   onCompact,
+  onRecordingChange,
   onOpenDocuments,
   onOpenHistory,
   sendMessage,
@@ -514,6 +523,21 @@ export function Overlay({
         </div>
       </div>
 
+      {settingsDamaged && (
+        <div className="mx-3 mt-2 bg-ghost-error/20 rounded-lg px-3 py-2 text-callout flex items-start gap-2">
+          <p className="flex-1 text-ghost-error-text" role="alert">
+            Your settings file was damaged, so the default settings are in use: sessions aren&apos;t saved and the
+            window is hidden from screen sharing. Check Settings. The old file was kept as settings.damaged.json.
+          </p>
+          <button
+            onClick={dismissSettingsDamaged}
+            className="px-2.5 py-0.5 rounded-full bg-ghost-fill-strong text-ghost-text hover:bg-ghost-fill transition-colors no-drag"
+          >
+            OK
+          </button>
+        </div>
+      )}
+
       {/* Messages Area */}
       <div className="relative flex-1 min-h-0">
         <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto px-3 py-2" data-testid="chat-scroll">
@@ -601,6 +625,7 @@ export function Overlay({
             onNotes={handleGenerateNotes}
             onCoach={handleCoach}
             onTranscriptChange={handleTranscriptChange}
+            onRecordingChange={onRecordingChange}
             isConnected={isConnected}
             canLoadWhisper={settingsLoaded}
             settings={settings}

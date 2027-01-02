@@ -16,7 +16,8 @@ import {
   WHISPER_MODELS,
 } from '../lib/whisper'
 import { supportsThinking } from '../lib/llamacpp'
-import { FONT_SIZE_MAX, FONT_SIZE_MIN } from '../lib/settings'
+import { FONT_SIZE_MAX, FONT_SIZE_MIN, hasUnsavedEdits, keepEdits } from '../lib/settings'
+import { useConfirmClick } from '../hooks/useConfirmClick'
 import {
   DEFAULT_SHORTCUTS,
   findDuplicateShortcuts,
@@ -57,8 +58,14 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
   const [localSettings, setLocalSettings] = useState(settings)
 
+  // The saved settings can change underneath (a finished download or a delete
+  // may switch the active model): take that in without losing the edits
+  const savedRef = useRef(settings)
   useEffect(() => {
-    setLocalSettings(settings)
+    const previous = savedRef.current
+    if (previous === settings) return
+    savedRef.current = settings
+    setLocalSettings(local => keepEdits(local, previous, settings))
   }, [settings])
 
   const modelsRef = useRef<HTMLDivElement>(null)
@@ -86,9 +93,17 @@ export function SettingsPanel({
     onBack()
   }
 
+  // Back drops whatever wasn't saved (a whole preset prompt, a model just
+  // picked with Use): with edits pending, a second click confirms
+  const { isArmed, confirm, cancel } = useConfirmClick()
+  const unsaved = hasUnsavedEdits(localSettings, settings)
+  const backArmed = unsaved && isArmed('back')
+  const backLabel = backArmed ? 'Click again to discard changes' : 'Back'
+  const handleBack = () => (unsaved ? confirm('back', leave) : leave())
+
   // Opacity and font size preview live while dragging the sliders. Leaving
   // without saving must put the saved values back.
-  const handleBack = () => {
+  const leave = () => {
     window.ghostAPI.setOpacity(settings.opacity)
     document.documentElement.style.setProperty('--ghost-font-size', `${settings.fontSize}px`)
     onBack()
@@ -112,24 +127,32 @@ export function SettingsPanel({
     <div className="w-full h-full flex flex-col glass overflow-hidden animate-fade-in">
       {/* Header — pl clears the native macOS traffic-light buttons (top-left) */}
       <div className="toolbar">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <button
             onClick={handleBack}
-            className="p-1 rounded hover:bg-ghost-fill-strong transition-colors no-drag"
-            title="Back"
-            aria-label="Back"
+            onBlur={cancel}
+            className={`p-1 rounded flex-shrink-0 transition-colors no-drag ${
+              backArmed ? 'bg-ghost-error/15 ring-1 ring-ghost-error' : 'hover:bg-ghost-fill-strong'
+            }`}
+            title={backLabel}
+            aria-label={backLabel}
           >
-            <svg className="w-4 h-4 text-ghost-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className={`w-4 h-4 ${backArmed ? 'text-ghost-error-text' : 'text-ghost-text-muted'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
             </svg>
           </button>
-          <span className="text-body font-semibold text-ghost-text">Settings</span>
+          <div className="flex flex-col min-w-0 leading-tight">
+            <span className="text-body font-semibold text-ghost-text">Settings</span>
+            <span role="status" className={`text-footnote truncate ${backArmed ? 'text-ghost-error-text' : 'text-ghost-text-muted'}`}>
+              {backArmed ? 'Click again to discard changes' : unsaved ? 'Unsaved changes' : ''}
+            </span>
+          </div>
         </div>
         <button
           onClick={handleSave}
           disabled={!canSave}
           title={duplicateShortcuts.length > 0 ? 'Two actions share a shortcut' : undefined}
-          className="px-3 py-1 rounded-full bg-ghost-accent hover:bg-ghost-accent-hover text-body text-white transition-colors no-drag disabled:opacity-40 disabled:hover:bg-ghost-accent"
+          className="flex-shrink-0 px-3 py-1 rounded-full bg-ghost-accent hover:bg-ghost-accent-hover text-body text-white transition-colors no-drag disabled:opacity-40 disabled:hover:bg-ghost-accent"
         >
           Save
         </button>

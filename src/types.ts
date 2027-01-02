@@ -125,7 +125,8 @@ export interface GhostAPI {
 
   // Settings persistence (<app data>/settings.json). `settings` is the raw stored object
   // (null on first run); the renderer merges it with DEFAULT_SETTINGS.
-  settingsLoad: () => Promise<{ settings: unknown }>
+  // `damaged`: the stored file couldn't be used, so the defaults apply.
+  settingsLoad: () => Promise<{ settings: unknown; damaged?: boolean }>
   settingsSave: (settings: Settings) => Promise<{ success: boolean; error?: string }>
 
   // Clipboard

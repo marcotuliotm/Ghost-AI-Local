@@ -7,6 +7,7 @@
 //!
 //! The session logic (sanitizing, search, deleted ids) is in `sessions.rs`.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -152,9 +153,9 @@ impl Vault {
         remove_if_there(&self.file(id)).and(tmp)
     }
 
-    /// Every session file, including ones that couldn't be read. Tries them
-    /// all, then reports how many are still there.
-    pub fn remove_all(&self) -> Result<(), String> {
+    /// Every session file, including ones that couldn't be read, except the
+    /// ids in `keep`. Tries them all, then reports how many couldn't be deleted.
+    pub fn remove_all(&self, keep: &HashSet<String>) -> Result<(), String> {
         let entries = match fs::read_dir(&self.dir) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -165,7 +166,8 @@ impl Vault {
         for entry in entries {
             let removed = entry.map_err(|e| e.to_string()).and_then(|entry| {
                 let name = entry.file_name().to_string_lossy().to_string();
-                if name.ends_with(".json") || name.ends_with(".json.tmp") {
+                let id = name.strip_suffix(".json").or_else(|| name.strip_suffix(".json.tmp"));
+                if id.is_some_and(|id| !keep.contains(id)) {
                     remove_if_there(&entry.path())
                 } else {
                     Ok(())
@@ -184,7 +186,7 @@ impl Vault {
 }
 
 /// Deletes a file; one that is already gone counts as deleted
-fn remove_if_there(path: &Path) -> Result<(), String> {
+pub fn remove_if_there(path: &Path) -> Result<(), String> {
     match fs::remove_file(path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
         _ => Ok(()),
@@ -242,7 +244,9 @@ pub fn restrict(path: &Path, mode: u32) {
 #[cfg(not(unix))]
 pub fn restrict(_: &Path, _: u32) {}
 
-/// Writes `data` to a file readable by this user only (mode 0600)
+/// Writes `data` to a file readable by this user only (mode 0600) and waits
+/// until it is on the disk: callers then rename it over the previous version,
+/// and a power cut must not leave an empty file in its place
 pub fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
     use std::io::Write;
     let mut options = fs::OpenOptions::new();
@@ -254,6 +258,7 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
     }
     let mut file = options.open(path).map_err(|e| e.to_string())?;
     file.write_all(data).map_err(|e| e.to_string())?;
+    file.sync_all().map_err(|e| e.to_string())?;
     restrict(path, 0o600);
     Ok(())
 }
@@ -307,7 +312,7 @@ mod tests {
         // Another key can't read it (skipped, not deleted)
         assert!(Vault::new(dir.clone(), Some([8; 32])).load_all().is_empty());
         assert!(dir.join(format!("{ID}.json")).exists());
-        vault.remove_all().unwrap();
+        vault.remove_all(&HashSet::new()).unwrap();
         assert!(vault.load_all().is_empty());
         fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
@@ -318,7 +323,7 @@ mod tests {
         let vault = Vault::new(dir.clone(), Some([7; 32]));
         // Nothing saved yet: nothing left behind either
         assert_eq!(vault.remove(ID), Ok(()));
-        assert_eq!(vault.remove_all(), Ok(()));
+        assert_eq!(vault.remove_all(&HashSet::new()), Ok(()));
         assert!(vault.remove("../x").is_err());
 
         // A copy left half-written by a crash goes with the session
@@ -332,7 +337,10 @@ mod tests {
         fs::write(dir.join("1b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2b.json"), "x").unwrap();
         assert!(vault.remove(ID).is_err());
         assert!(vault.exists(ID));
-        assert!(vault.remove_all().unwrap_err().starts_with("1 session file(s)"));
+        let keep = HashSet::from(["1b6a8f4e-3c2d-4e1f-9a8b-7c6d5e4f3a2b".to_string()]);
+        assert!(vault.remove_all(&keep).is_err());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2); // a kept id isn't touched
+        assert!(vault.remove_all(&HashSet::new()).unwrap_err().starts_with("1 session file(s)"));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1); // the others are still deleted
         fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }

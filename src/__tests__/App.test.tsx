@@ -1,6 +1,7 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import App from '../App'
+import { nativeAudio, segment } from './fixtures'
 
 // App uses useGhostAI which calls window.ghostAPI methods on mount.
 // The setup.ts file mocks all ghostAPI methods.
@@ -80,11 +81,7 @@ describe('App', () => {
       expect(screen.getByText('Settings')).toBeInTheDocument()
       expect(screen.getByText('Built-in engine (llama.cpp)')).toBeInTheDocument()
 
-      // Find the Settings panel's back button (not the hidden Overlay's buttons)
-      // The Settings header has "Settings" text; its sibling button is the back arrow
-      const settingsHeader = screen.getByText('Settings')
-      const settingsBackButton = settingsHeader.closest('.flex')!.querySelector('button')!
-      fireEvent.click(settingsBackButton)
+      fireEvent.click(screen.getByLabelText('Back'))
 
       await waitFor(() => {
         expect(screen.getByText(/Local Anonymous Assistant/)).toBeInTheDocument()
@@ -161,6 +158,19 @@ describe('App', () => {
       expect(screen.queryByText('Welcome to Ghost AI')).toBeNull()
     })
 
+    it('should say the settings were damaged and use the private defaults, without the setup', async () => {
+      window.ghostAPI.settingsLoad = vi.fn().mockResolvedValue({ settings: null, damaged: true })
+      render(<App />)
+      expect(await screen.findByText(/Your settings file was damaged/)).toBeInTheDocument()
+      expect(screen.queryByText('Welcome to Ghost AI')).toBeNull()
+      await waitFor(() => expect(window.ghostAPI.settingsSave).toHaveBeenLastCalledWith(
+        expect.objectContaining({ saveSessions: false, hideFromScreenShare: true, onboardingCompleted: true }),
+      ))
+      expect(window.ghostAPI.setContentProtection).not.toHaveBeenCalledWith(false)
+      fireEvent.click(screen.getByText('OK'))
+      expect(screen.queryByText(/Your settings file was damaged/)).toBeNull()
+    })
+
     it('should reopen the setup from Help', async () => {
       window.ghostAPI.settingsLoad = vi.fn().mockResolvedValue({ settings: { onboardingCompleted: true } })
       render(<App />)
@@ -198,6 +208,30 @@ describe('App', () => {
       act(() => toggle())
       expect(screen.queryByTestId('compact-view')).toBeNull()
     })
+  })
+
+  it('should show the recording in compact mode, its errors and its end', async () => {
+    window.ghostAPI.settingsLoad = vi.fn().mockResolvedValue({ settings: { onboardingCompleted: true } })
+    window.ghostAPI.whisperStatus = vi.fn().mockResolvedValue({ status: 'ready' })
+    window.ghostAPI.whisperLoad = vi.fn().mockResolvedValue({ status: 'ready' })
+    render(<App />)
+    const record = await screen.findByTitle(/^Transcribe:/)
+    await waitFor(() => expect(record).toBeEnabled())
+    fireEvent.click(record)
+    const stop = await screen.findByTitle('Stop')
+
+    fireEvent.click(screen.getByTitle('Compact mode (Cmd+Shift+M)'))
+    const card = within(screen.getByTestId('compact-view'))
+    expect(card.getByText('Recording')).toBeInTheDocument()
+
+    act(() => nativeAudio().emit({ type: 'error', message: 'Capture stopped' }))
+    expect(card.getByRole('alert')).toHaveTextContent('Capture stopped')
+    act(() => nativeAudio().emit(segment('system', 'Back again')))
+    expect(card.queryByRole('alert')).toBeNull()
+    expect(card.getByText('Recording')).toBeInTheDocument()
+
+    fireEvent.click(stop)
+    expect(await card.findByText('Not recording')).toBeInTheDocument()
   })
 
   describe('documents', () => {
