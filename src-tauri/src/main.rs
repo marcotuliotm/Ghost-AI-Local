@@ -92,10 +92,9 @@ fn electron_data_dirs() -> Vec<PathBuf> {
 #[tauri::command]
 fn settings_load(state: State<'_, AppState>) -> Value {
     // First run on Tauri: start from the Electron app's settings, if any
-    let candidates: Vec<PathBuf> = std::iter::once(state.data_dir.join(settings::FILE_NAME))
-        .chain(electron_data_dirs().into_iter().map(|d| d.join("settings.json")))
-        .collect();
-    json!({ "settings": settings::load(&candidates) })
+    let older: Vec<PathBuf> = electron_data_dirs().into_iter().map(|d| d.join("settings.json")).collect();
+    let loaded = settings::load(&state.data_dir, &older);
+    json!({ "settings": loaded.settings, "damaged": loaded.damaged })
 }
 
 /// Written mode 0600 in a 0700 folder; refuses non-objects and anything over 1 MB (settings.rs)

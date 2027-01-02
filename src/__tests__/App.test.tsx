@@ -161,6 +161,19 @@ describe('App', () => {
       expect(screen.queryByText('Welcome to Ghost AI')).toBeNull()
     })
 
+    it('should say the settings were damaged and use the private defaults, without the setup', async () => {
+      window.ghostAPI.settingsLoad = vi.fn().mockResolvedValue({ settings: null, damaged: true })
+      render(<App />)
+      expect(await screen.findByText(/Your settings file was damaged/)).toBeInTheDocument()
+      expect(screen.queryByText('Welcome to Ghost AI')).toBeNull()
+      await waitFor(() => expect(window.ghostAPI.settingsSave).toHaveBeenLastCalledWith(
+        expect.objectContaining({ saveSessions: false, hideFromScreenShare: true, onboardingCompleted: true }),
+      ))
+      expect(window.ghostAPI.setContentProtection).not.toHaveBeenCalledWith(false)
+      fireEvent.click(screen.getByText('OK'))
+      expect(screen.queryByText(/Your settings file was damaged/)).toBeNull()
+    })
+
     it('should reopen the setup from Help', async () => {
       window.ghostAPI.settingsLoad = vi.fn().mockResolvedValue({ settings: { onboardingCompleted: true } })
       render(<App />)
