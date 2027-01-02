@@ -21,6 +21,10 @@ use crate::docs;
 pub const MAX_CHUNKS_PER_DOCUMENT: usize = 2000;
 /// ~150 tokens: one topic per excerpt, still a full thought
 pub const CHUNK_CHARS: usize = 600;
+/// Every excerpt repeats its section's title, so a title's length is
+/// multiplied by the number of excerpts: without a limit, a 2 MB file with a
+/// 1 MB "title" needed tens of GB and took the app down. Longer lines are text.
+const MAX_HEADING_CHARS: usize = 200;
 pub const TOP_K: usize = 6;
 /// Same estimate as src/lib/context.ts (~4 characters per token)
 const CHARS_PER_TOKEN: usize = 4;
@@ -92,7 +96,7 @@ pub fn chunk_tokens(doc_name: &str, text: &str) -> usize {
     estimate_tokens(text) + estimate_tokens(doc_name) + 4
 }
 
-/// "# Title" ... "###### Title" -> "Title"
+/// "# Title" ... "###### Title" -> "Title" (at most `MAX_HEADING_CHARS`)
 fn heading(line: &str) -> Option<String> {
     let hashes = line.chars().take_while(|&c| c == '#').count();
     if !(1..=6).contains(&hashes) {
@@ -103,7 +107,8 @@ fn heading(line: &str) -> Option<String> {
         return None;
     }
     let title = rest.trim().trim_end_matches('#').trim();
-    (!title.is_empty()).then(|| title.to_string())
+    let too_long = title.chars().nth(MAX_HEADING_CHARS).is_some();
+    (!title.is_empty() && !too_long).then(|| title.to_string())
 }
 
 fn split_sentences(p: &str) -> Vec<String> {
@@ -524,6 +529,22 @@ mod tests {
     fn headings_split_sections_and_prefix_excerpts() {
         let chunks = chunk_text("# Experience\nPython at Acme.\n\n## Education ##\nUSP, 2015.\n#hashtag line", CHUNK_CHARS);
         assert_eq!(chunks, vec!["Experience: Python at Acme.", "Education: USP, 2015. #hashtag line"]);
+    }
+
+    #[test]
+    fn a_huge_heading_is_text_and_is_not_repeated_in_every_excerpt() {
+        // Before the limit: 100 KB of title x 2,000 paragraphs = 200 MB from a 180 KB file
+        let body = "forty characters of ordinary body text..\n\n".repeat(2000);
+        let text = format!("# {}\n{body}", "word ".repeat(20_000));
+        let chunks = chunk_text(&text, CHUNK_CHARS);
+        assert!(chunks.iter().map(String::len).sum::<usize>() <= text.len());
+        assert!(chunks.iter().all(|c| c.chars().count() <= CHUNK_CHARS));
+        assert!(chunks[0].contains("word word")); // still searchable
+
+        // The limit itself, in characters (not bytes)
+        let title = "é".repeat(MAX_HEADING_CHARS);
+        assert_eq!(chunk_text(&format!("# {title}\nText"), CHUNK_CHARS), vec![format!("{title}: Text")]);
+        assert_eq!(chunk_text(&format!("# {title}é\nText"), CHUNK_CHARS), vec![format!("# {title}é Text")]);
     }
 
     #[test]
