@@ -8,6 +8,7 @@ import { useStickToBottom } from '../hooks/useStickToBottom'
 import { useConfirmClick } from '../hooks/useConfirmClick'
 import { useSessionHistory } from '../hooks/useSessionHistory'
 import type { SendMessageOptions } from '../hooks/useGhostAI'
+import type { RecordingInfo } from '../hooks/useNativeAudioGraph'
 import { usageRatio, type ContextUsage } from '../lib/context'
 import { isReasoningActive } from '../lib/llamacpp'
 import { fillSuggestReplyPrompt, getActivePreset } from '../lib/presets'
@@ -50,6 +51,8 @@ interface OverlayProps {
   contextUsage?: ContextUsage | null
   // Switch to the compact card
   onCompact?: () => void
+  // The recording started, stopped or has a problem
+  onRecordingChange?: (recording: RecordingInfo) => void
   // Open the documents panel (local retrieval)
   onOpenDocuments?: () => void
   // Open the session history panel
@@ -80,6 +83,7 @@ export function Overlay({
   stopGeneration,
   contextUsage = null,
   onCompact,
+  onRecordingChange,
   onOpenDocuments,
   onOpenHistory,
   sendMessage,
@@ -601,6 +605,7 @@ export function Overlay({
             onNotes={handleGenerateNotes}
             onCoach={handleCoach}
             onTranscriptChange={handleTranscriptChange}
+            onRecordingChange={onRecordingChange}
             isConnected={isConnected}
             canLoadWhisper={settingsLoaded}
             settings={settings}

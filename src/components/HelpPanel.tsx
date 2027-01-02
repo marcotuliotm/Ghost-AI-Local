@@ -86,7 +86,7 @@ export function HelpPanel({ onBack, shortcuts = DEFAULT_SHORTCUTS, onRunSetup }:
                 </svg>
               }
               label="Compact mode"
-              description={`Shrinks Ghost AI to a small card showing only the latest suggestion (${keys('compactMode')}). Clicks pass through the card to the app underneath; hover its top bar to drag or expand. Recording, Auto and Questions keep running`}
+              description={`Shrinks Ghost AI to a small card showing only the latest suggestion (${keys('compactMode')}). Clicks pass through the card to the app underneath; hover its top bar to drag or expand. Recording, Auto and Questions keep running; the top bar shows the recording time, or a warning if the recording has a problem`}
             />
             <ButtonRow
               icon={
