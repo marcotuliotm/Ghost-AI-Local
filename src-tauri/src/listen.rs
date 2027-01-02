@@ -8,6 +8,7 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::Instant;
@@ -90,6 +91,8 @@ pub struct Pipeline {
     queue: Arc<Queue>,
     worker: Mutex<Option<JoinHandle<()>>>,
     sink: EventSink,
+    /// Set by `discard`: nothing reaches the sink any more
+    discarded: Arc<AtomicBool>,
     max_segment_seconds: f32,
 }
 
@@ -99,12 +102,22 @@ impl Pipeline {
     /// closed while loading wait in the queue. System-audio phrases also get
     /// a speaker embedding while `speaker` holds a model.
     pub fn start(model: PathBuf, language: String, max_segment_seconds: f32, speaker: SpeakerSlot, sink: EventSink) -> Arc<Self> {
+        let discarded = Arc::new(AtomicBool::new(false));
+        let sink: EventSink = {
+            let discarded = discarded.clone();
+            Arc::new(move |event| {
+                if !discarded.load(Ordering::SeqCst) {
+                    sink(event)
+                }
+            })
+        };
         let queue = Arc::new(Queue { items: Mutex::new((VecDeque::new(), false)), ready: Condvar::new() });
         let pipeline = Arc::new(Self {
             channels: Mutex::new(Vec::new()),
             queue: queue.clone(),
             worker: Mutex::new(None),
             sink: sink.clone(),
+            discarded,
             max_segment_seconds,
         });
         let worker = std::thread::Builder::new()
@@ -117,6 +130,9 @@ impl Pipeline {
 
     /// 16 kHz mono samples from one channel
     pub fn feed(&self, channel: Channel, samples: &[f32]) {
+        if self.discarded.load(Ordering::SeqCst) {
+            return;
+        }
         let mut channels = self.channels.lock().unwrap();
         if !channels.iter().any(|(c, _)| *c == channel) {
             channels.push((
@@ -176,6 +192,55 @@ impl Pipeline {
             let _ = worker.join();
         }
         (self.sink)(ListenEvent::Stopped);
+    }
+
+    /// Stop for a recording nobody is watching any more: audio not yet
+    /// transcribed is dropped and no further event is sent. Doesn't wait (the
+    /// worker ends after the phrase it may be transcribing).
+    pub fn discard(&self) {
+        self.discarded.store(true, Ordering::SeqCst);
+        self.channels.lock().unwrap().clear();
+        let mut items = self.queue.items.lock().unwrap();
+        items.0.clear();
+        items.1 = true;
+        self.queue.ready.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod discard_tests {
+    use super::*;
+
+    /// A pipeline whose model can't be loaded, and the events it sent
+    fn pipeline() -> (Arc<Pipeline>, Arc<Mutex<Vec<ListenEvent>>>) {
+        let events: Arc<Mutex<Vec<ListenEvent>>> = Arc::default();
+        let seen = events.clone();
+        let sink: EventSink = Arc::new(move |e| seen.lock().unwrap().push(e));
+        let model = PathBuf::from("/nonexistent/ggml.bin");
+        (Pipeline::start(model, "english".into(), 10.0, SpeakerSlot::default(), sink), events)
+    }
+
+    #[test]
+    fn discard_drops_waiting_audio_and_sends_nothing_more() {
+        let (p, events) = pipeline();
+        p.discard();
+        let before = events.lock().unwrap().len();
+        // Audio still arriving from a capture that is slow to close
+        p.feed(Channel::Mic, &vec![0.5; SAMPLE_RATE as usize]);
+        let worker = p.worker.lock().unwrap().take().unwrap();
+        worker.join().unwrap(); // the thread ends by itself
+        assert!(p.queue.items.lock().unwrap().0.is_empty());
+        assert_eq!(events.lock().unwrap().len(), before);
+    }
+
+    #[test]
+    fn finish_still_reports_the_end() {
+        let (p, events) = pipeline();
+        p.feed(Channel::Mic, &vec![0.5; SAMPLE_RATE as usize]);
+        p.finish();
+        let events = events.lock().unwrap();
+        assert!(events.iter().any(|e| matches!(e, ListenEvent::Level { .. })));
+        assert!(matches!(events.last(), Some(ListenEvent::Stopped)));
     }
 }
 
