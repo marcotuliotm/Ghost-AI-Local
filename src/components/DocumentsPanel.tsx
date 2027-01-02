@@ -23,6 +23,7 @@ function formatSize(bytes: number): string {
  */
 export function DocumentsPanel({ onBack }: DocumentsPanelProps) {
   const [docs, setDocs] = useState<DocumentInfo[]>([])
+  const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<{ name: string; error: string }[]>([])
   // Removing drops the document's index: the file has to be picked and read again
@@ -30,7 +31,9 @@ export function DocumentsPanel({ onBack }: DocumentsPanelProps) {
 
   const refresh = useCallback(async () => {
     try {
-      setDocs((await window.ghostAPI.docsList()).docs)
+      const res = await window.ghostAPI.docsList()
+      setDocs(res.docs)
+      setProblem(res.problem ?? null)
     } catch { /* keep the current list */ }
   }, [])
 
@@ -89,7 +92,9 @@ export function DocumentsPanel({ onBack }: DocumentsPanelProps) {
           Add your CV, a job description, an agenda or notes (.pdf, .txt, .md). The most relevant excerpts of the documents that are on go along with each question, Suggest reply and Auto request. Files are read and indexed on this machine only.
         </p>
 
-        {docs.length === 0 ? (
+        {problem ? (
+          <p className="text-callout text-ghost-error-text break-words" role="alert">{problem}</p>
+        ) : docs.length === 0 ? (
           <p className="text-callout text-ghost-text-tertiary italic">No documents yet.</p>
         ) : (
           <ul className="space-y-1.5">

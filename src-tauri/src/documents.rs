@@ -81,9 +81,10 @@ pub struct AddResult {
     pub errors: Vec<AddError>,
 }
 
-#[derive(Serialize, Deserialize, Default)]
+/// `docs` is required: JSON without it isn't an index, and reading it as an
+/// empty one would let the next save replace it
+#[derive(Deserialize)]
 struct IndexFile {
-    #[serde(default)]
     docs: Vec<StoredDocument>,
 }
 
@@ -327,8 +328,9 @@ struct Loaded {
     key: Option<[u8; 32]>,
     /// Documents added without a key: only in memory, never on disk
     memory_only: HashSet<String>,
-    /// The saved index couldn't be decrypted: nothing is saved over it
-    locked: bool,
+    /// Why the saved index couldn't be opened (no key for it, a read error, a
+    /// damaged file). While set, nothing is saved over it
+    blocked: Option<String>,
     docs: Vec<StoredDocument>,
     tokens: HashMap<String, Vec<Vec<String>>>,
 }
@@ -343,6 +345,8 @@ pub struct DocumentStore {
 }
 
 const LOCKED: &str = "Your saved documents can't be unlocked (Keychain), so changes aren't saved.";
+const DAMAGED: &str = "Your saved documents file is damaged, so it was left as it is and changes aren't saved. \
+To start over, quit Ghost AI and move this file somewhere else:";
 const NO_KEY: &str = "Encryption is not available (Keychain), so document changes aren't saved to disk.";
 
 impl DocumentStore {
@@ -354,19 +358,29 @@ impl DocumentStore {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let loaded = guard.get_or_insert_with(|| {
             let key = (self.key)();
-            let (text, plain, locked) = match docs::load_index(&self.dir, key.as_ref()) {
-                docs::Index::Text(text) => (Some(text), false, false),
-                docs::Index::Plain(text) => (Some(text), true, false),
-                docs::Index::Missing => (None, false, false),
-                docs::Index::Locked => (None, false, true),
-            };
             // Older indexes may carry embeddings and other fields: ignored, dropped on the next save
-            let index = text.and_then(|text| serde_json::from_str::<IndexFile>(&text).ok());
+            let parse = |text: String| {
+                serde_json::from_str::<IndexFile>(&text)
+                    .map(|index| index.docs)
+                    .map_err(|_| format!("{DAMAGED} {}", self.dir.join("index.json").display()))
+            };
+            let (index, plain) = match docs::load_index(&self.dir, key.as_ref()) {
+                docs::Index::Text(text) => (parse(text), false),
+                docs::Index::Plain(text) => (parse(text), true),
+                docs::Index::Missing => (Ok(Vec::new()), false),
+                docs::Index::Locked => (Err(LOCKED.into()), false),
+                docs::Index::Unreadable(e) => {
+                    (Err(format!("Your saved documents can't be read, so changes aren't saved. Quit and reopen Ghost AI to try again ({e}).")), false)
+                }
+            };
             // A plain-text index is encrypted now, not on the next change
             // (one that can't be parsed is left as it is)
-            let encrypt_now = plain && key.is_some() && index.is_some();
-            let docs = index.map(|i| i.docs).unwrap_or_default();
-            let loaded = Loaded { key, memory_only: HashSet::new(), locked, docs, tokens: HashMap::new() };
+            let encrypt_now = plain && key.is_some() && index.is_ok();
+            let (docs, blocked) = match index {
+                Ok(docs) => (docs, None),
+                Err(why) => (Vec::new(), Some(why)),
+            };
+            let loaded = Loaded { key, memory_only: HashSet::new(), blocked, docs, tokens: HashMap::new() };
             if encrypt_now {
                 if let Err(e) = Self::save(&loaded, &self.dir) {
                     eprintln!("[documents] Could not encrypt the plain-text index: {e}");
@@ -378,8 +392,8 @@ impl DocumentStore {
     }
 
     fn save(loaded: &Loaded, dir: &std::path::Path) -> Result<(), String> {
-        if loaded.locked {
-            return Err(LOCKED.into());
+        if let Some(why) = &loaded.blocked {
+            return Err(why.clone());
         }
         let key = loaded.key.as_ref().ok_or(NO_KEY)?;
         let text = serde_json::to_string(&serde_json::json!({ "version": 2, "docs": loaded.docs })).map_err(|e| e.to_string())?;
@@ -388,6 +402,11 @@ impl DocumentStore {
 
     pub fn list(&self) -> Vec<DocumentInfo> {
         self.with(|l| l.docs.iter().map(info).collect())
+    }
+
+    /// Why the saved documents aren't in the list, when the index couldn't be opened
+    pub fn problem(&self) -> Option<String> {
+        self.with(|l| l.blocked.clone())
     }
 
     pub fn has_enabled(&self) -> bool {
@@ -400,8 +419,8 @@ impl DocumentStore {
     pub fn add(&self, files: Vec<docs::ReadFile>) -> AddResult {
         let mut result = AddResult::default();
         let save_error = self.with(|l| {
-            if l.locked {
-                result.errors = files.into_iter().map(|f| AddError { name: f.name, error: LOCKED.into() }).collect();
+            if let Some(why) = &l.blocked {
+                result.errors = files.into_iter().map(|f| AddError { name: f.name, error: why.clone() }).collect();
                 return Ok(());
             }
             for file in files {
@@ -711,6 +730,7 @@ mod tests {
         // The key is gone (Keychain denied): nothing shows, nothing is saved
         let locked = DocumentStore::new(dir.clone(), || None);
         assert!(locked.list().is_empty());
+        assert!(locked.problem().unwrap().contains("can't be unlocked"));
         let res = locked.add(vec![file("notes.md", "Budget")]);
         assert!(res.added.is_empty());
         assert!(res.errors[0].error.contains("can't be unlocked"));
@@ -719,6 +739,52 @@ mod tests {
 
         // With the key back, the documents are all there
         assert_eq!(DocumentStore::new(dir.clone(), test_key).list().len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_index_is_never_overwritten() {
+        let dir = std::env::temp_dir().join(format!("ghost-documents-damaged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        DocumentStore::new(dir.clone(), test_key).add(vec![file("cv.md", "Rust")]);
+        let path = dir.join("index.json");
+        let good = std::fs::read(&path).unwrap();
+
+        let one_bad_document = crate::vault::seal(&[9; 32], r#"{"version":2,"docs":[{"id":"a"}]}"#).unwrap();
+        let other_json = br#"{"version":2,"encrypted":null}"#;
+        for damaged in [&good[..good.len() / 2], one_bad_document.as_bytes(), other_json] {
+            std::fs::write(&path, damaged).unwrap();
+            let store = DocumentStore::new(dir.clone(), test_key);
+            let res = store.add(vec![file("notes.md", "Budget")]);
+            assert_eq!(std::fs::read(&path).unwrap(), damaged, "the damaged file must stay as it was");
+            assert!(res.added.is_empty());
+            assert!(res.errors[0].error.contains("damaged"));
+            assert!(store.list().is_empty());
+            assert!(store.problem().unwrap().ends_with(&path.display().to_string()));
+        }
+
+        // The file restored (a backup): everything is back
+        std::fs::write(&path, &good).unwrap();
+        let store = DocumentStore::new(dir.clone(), test_key);
+        assert_eq!(store.list().len(), 1);
+        assert_eq!(store.problem(), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_index_that_cant_be_read_is_never_overwritten() {
+        let dir = std::env::temp_dir().join(format!("ghost-documents-unreadable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // A link to itself can't be read (for root too), but a rename would replace it
+        let path = dir.join("index.json");
+        std::os::unix::fs::symlink(&path, &path).unwrap();
+        let store = DocumentStore::new(dir.clone(), test_key);
+        let res = store.add(vec![file("notes.md", "Budget")]);
+        assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink(), "the index must not be replaced");
+        assert!(res.added.is_empty());
+        assert!(res.errors[0].error.contains("can't be read"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

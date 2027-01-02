@@ -63,7 +63,8 @@ export interface GhostAPI {
   }
 
   // Documents: the user's files for local retrieval (<app data>/documents), keyword search only
-  docsList: () => Promise<{ docs: DocumentInfo[] }>
+  // `problem`: why the saved documents couldn't be opened (the file is kept as it is)
+  docsList: () => Promise<{ docs: DocumentInfo[]; problem?: string | null }>
   // Opens a file picker; each readable file is chunked and indexed
   docsAdd: () => Promise<{ added: DocumentInfo[]; errors: { name: string; error: string }[]; canceled?: boolean }>
   docsRemove: (id: string) => Promise<{ docs: DocumentInfo[] }>

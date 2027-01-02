@@ -18,6 +18,13 @@ describe('DocumentsPanel', () => {
     expect(screen.getByText('51 KB · 1 excerpt')).toBeInTheDocument()
   })
 
+  it('should say why saved documents could not be opened instead of "No documents yet"', async () => {
+    window.ghostAPI.docsList = vi.fn().mockResolvedValue({ docs: [], problem: 'Your saved documents file is damaged' })
+    setup()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your saved documents file is damaged')
+    expect(screen.queryByText('No documents yet.')).not.toBeInTheDocument()
+  })
+
   it('should add documents through the file picker and show errors', async () => {
     window.ghostAPI.docsAdd = vi.fn().mockResolvedValue({ added: [doc()], errors: [{ name: 'scan.pdf', error: 'No text found' }] })
     window.ghostAPI.docsList = vi.fn().mockResolvedValueOnce({ docs: [] }).mockResolvedValue({ docs: [doc()] })

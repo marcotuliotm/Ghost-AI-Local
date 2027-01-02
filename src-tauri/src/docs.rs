@@ -57,7 +57,7 @@ pub fn read(path: &Path) -> ReadFile {
 /// The saved index as read from disk
 #[derive(Debug, PartialEq)]
 pub enum Index {
-    /// No index yet
+    /// No index yet, or an empty file: there is nothing to lose
     Missing,
     /// The decrypted index JSON
     Text(String),
@@ -67,6 +67,9 @@ pub enum Index {
     /// An encrypted index that this key (or no key) can't open: it must not
     /// be overwritten, or the user's documents would be lost
     Locked,
+    /// The file is there but reading it failed (permissions, disk error):
+    /// must not be overwritten either
+    Unreadable(String),
 }
 
 /// Write the index atomically (a crash never leaves a half-written file),
@@ -84,7 +87,15 @@ pub fn save_index(dir: &Path, json_text: &str, key: &[u8; 32]) -> Result<(), Str
 }
 
 pub fn load_index(dir: &Path, key: Option<&[u8; 32]>) -> Index {
-    let Ok(body) = fs::read(dir.join("index.json")) else { return Index::Missing };
+    let body = match fs::read(dir.join("index.json")) {
+        Ok(body) => body,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Index::Missing,
+        Err(e) => return Index::Unreadable(e.to_string()),
+    };
+    // Empty, or only the zeros a power cut can leave in place of the data
+    if body.iter().all(|b| *b == 0 || b.is_ascii_whitespace()) {
+        return Index::Missing;
+    }
     if !vault::is_sealed(&body) {
         return Index::Plain(String::from_utf8_lossy(&body).into_owned());
     }
@@ -131,6 +142,21 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(fs::metadata(dir.join("index.json")).unwrap().permissions().mode() & 0o777, 0o600);
             assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_a_missing_or_empty_index_counts_as_missing() {
+        let dir = std::env::temp_dir().join(format!("ghost-docs-unreadable-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        // A folder in the file's place: reading fails for root too
+        fs::create_dir_all(dir.join("index.json")).unwrap();
+        assert!(matches!(load_index(&dir, Some(&[5; 32])), Index::Unreadable(_)));
+        fs::remove_dir(dir.join("index.json")).unwrap();
+        for empty in ["", " \n", "\0\0\0\0"] {
+            fs::write(dir.join("index.json"), empty).unwrap();
+            assert_eq!(load_index(&dir, Some(&[5; 32])), Index::Missing);
         }
         fs::remove_dir_all(dir).unwrap();
     }

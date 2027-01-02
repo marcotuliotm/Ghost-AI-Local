@@ -869,8 +869,13 @@ async fn docs_add(app: AppHandle) -> Value {
 
 #[tauri::command]
 async fn docs_list(app: AppHandle) -> Value {
-    let docs = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().documents.list()).await.unwrap_or_default();
-    json!({ "docs": docs })
+    let (docs, problem) = tauri::async_runtime::spawn_blocking(move || {
+        let documents = &app.state::<AppState>().documents;
+        (documents.list(), documents.problem())
+    })
+    .await
+    .unwrap_or_default();
+    json!({ "docs": docs, "problem": problem })
 }
 
 #[tauri::command]
