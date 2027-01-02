@@ -16,27 +16,73 @@ pub const MAX_SETTINGS_BYTES: usize = 1024 * 1024;
 
 pub const FILE_NAME: &str = "settings.json";
 
-/// The first readable settings object among `candidates` (own file first, then
-/// the Electron app's, for the first run). A file over the size cap, or that
-/// isn't a JSON object, is skipped.
-pub fn load(candidates: &[PathBuf]) -> Option<Value> {
-    for (i, path) in candidates.iter().enumerate() {
-        let Ok(meta) = fs::metadata(path) else { continue };
-        if !meta.is_file() || meta.len() > MAX_SETTINGS_BYTES as u64 {
-            continue;
-        }
-        let Ok(text) = fs::read_to_string(path) else { continue };
-        let Ok(settings) = serde_json::from_str::<Value>(&text) else { continue };
-        if !settings.is_object() {
-            continue;
-        }
-        if i == 0 {
-            // Our own file, possibly written 0644 by an older version
-            vault::restrict(path, 0o600);
-        }
-        return Some(settings);
+/// Where a settings file that can't be used is moved, so it isn't overwritten
+pub const DAMAGED_NAME: &str = "settings.damaged.json";
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Loaded {
+    /// The stored settings; `None` means the defaults apply
+    pub settings: Option<Value>,
+    /// This app's own settings couldn't be used, so the defaults replace them
+    /// (the UI says so)
+    pub damaged: bool,
+}
+
+enum Read {
+    Missing,
+    Good(Value),
+    /// Unreadable, over the size cap, or not a JSON object
+    Bad,
+}
+
+fn read(path: &Path) -> Read {
+    let meta = match fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Read::Missing,
+        Err(_) => return Read::Bad,
+    };
+    if !meta.is_file() || meta.len() > MAX_SETTINGS_BYTES as u64 {
+        return Read::Bad;
     }
-    None
+    let settings = fs::read(path).ok().and_then(|body| serde_json::from_slice::<Value>(&body).ok());
+    settings.filter(Value::is_object).map_or(Read::Bad, Read::Good)
+}
+
+/// The settings in `<data_dir>/settings.json`, or, on the very first run only,
+/// the first usable file among `older` (the Electron app's).
+///
+/// A damaged settings file never falls back to `older`: those are choices from
+/// long ago, and they could turn "Save sessions" on or "Hide from screen
+/// sharing" off behind the user's back. The defaults (nothing saved, hidden)
+/// apply instead, and the damaged file is kept as `DAMAGED_NAME`, because the
+/// UI saves the settings in use right after loading them.
+pub fn load(data_dir: &Path, older: &[PathBuf]) -> Loaded {
+    let own = data_dir.join(FILE_NAME);
+    let kept = data_dir.join(DAMAGED_NAME);
+    match read(&own) {
+        Read::Good(settings) => {
+            // Possibly written 0644 by an older version
+            vault::restrict(&own, 0o600);
+            Loaded { settings: Some(settings), damaged: false }
+        }
+        Read::Bad => {
+            match fs::rename(&own, &kept) {
+                Ok(()) if kept.is_file() => vault::restrict(&kept, 0o600),
+                Ok(()) => {}
+                Err(e) => eprintln!("[settings] Could not keep the damaged settings file: {e}"),
+            }
+            Loaded { settings: None, damaged: true }
+        }
+        // Moved away by an earlier start that quit before saving: still not a first run
+        Read::Missing if fs::symlink_metadata(&kept).is_ok() => Loaded { settings: None, damaged: true },
+        Read::Missing => {
+            let settings = older.iter().find_map(|path| match read(path) {
+                Read::Good(settings) => Some(settings),
+                _ => None,
+            });
+            Loaded { settings, damaged: false }
+        }
+    }
 }
 
 /// Writes `settings` to `<data_dir>/settings.json` atomically, mode 0600 in a
@@ -79,7 +125,7 @@ mod tests {
         let dir = temp_dir("roundtrip");
         let settings = json!({ "opacity": 0.9, "presets": [{ "id": "p", "systemPrompt": "I work at Acme" }] });
         save(&dir, &settings).unwrap();
-        assert_eq!(load(&[dir.join(FILE_NAME)]), Some(settings));
+        assert_eq!(load(&dir, &[]), Loaded { settings: Some(settings), damaged: false });
         assert!(!dir.join("settings.json.tmp").exists());
         let _ = fs::remove_dir_all(&dir);
     }
@@ -114,10 +160,11 @@ mod tests {
         for f in [&own, &electron] {
             fs::set_permissions(f, fs::Permissions::from_mode(0o644)).unwrap();
         }
-        assert_eq!(load(&[own.clone(), electron.clone()]), Some(json!({ "a": 1 })));
+        assert_eq!(load(&dir, &[electron.clone()]).settings, Some(json!({ "a": 1 })));
         assert_eq!(mode(&own), 0o600);
         // Another app's file is only read, never changed
-        assert_eq!(load(&[dir.join("missing.json"), electron.clone()]), Some(json!({ "b": 2 })));
+        fs::remove_file(&own).unwrap();
+        assert_eq!(load(&dir, &[electron.clone()]).settings, Some(json!({ "b": 2 })));
         assert_eq!(mode(&electron), 0o644);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -134,19 +181,49 @@ mod tests {
     }
 
     #[test]
-    fn load_skips_bad_files_and_falls_back() {
+    fn first_run_takes_the_first_usable_older_file() {
         let dir = temp_dir("fallback");
         fs::create_dir_all(&dir).unwrap();
         let broken = dir.join("broken.json");
         let array = dir.join("array.json");
-        let huge = dir.join("huge.json");
         let good = dir.join("good.json");
         fs::write(&broken, "{not json").unwrap();
         fs::write(&array, "[1]").unwrap();
-        fs::write(&huge, format!(r#"{{"x":"{}"}}"#, "y".repeat(MAX_SETTINGS_BYTES))).unwrap();
         fs::write(&good, r#"{"ok":true}"#).unwrap();
-        assert_eq!(load(&[broken, array, huge, dir.clone(), good]), Some(json!({ "ok": true })));
-        assert_eq!(load(&[dir.join("none.json")]), None);
+        let older = [dir.join("none.json"), broken.clone(), array, dir.clone(), good];
+        assert_eq!(load(&dir, &older), Loaded { settings: Some(json!({ "ok": true })), damaged: false });
+        assert!(broken.exists()); // another app's file is never moved
+        assert_eq!(load(&dir, &[]), Loaded::default());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn damaged_settings_never_bring_back_the_old_apps_choices() {
+        let dir = temp_dir("damaged");
+        fs::create_dir_all(&dir).unwrap();
+        let electron = dir.join("electron.json");
+        fs::write(&electron, r#"{"saveSessions":true,"hideFromScreenShare":false}"#).unwrap();
+        let older = [electron];
+        let defaults = Loaded { settings: None, damaged: true };
+
+        let huge = format!(r#"{{"x":"{}"}}"#, "y".repeat(MAX_SETTINGS_BYTES));
+        // Empty (a power cut), cut short, not UTF-8, not an object, too large
+        let bodies: [&[u8]; 5] = [b"", br#"{"saveSessions":fal"#, b"{\"a\":\"\xff\"}", b"[1]", huge.as_bytes()];
+        for body in bodies {
+            fs::write(dir.join(FILE_NAME), body).unwrap();
+            assert_eq!(load(&dir, &older), defaults);
+            assert!(!dir.join(FILE_NAME).exists());
+            assert_eq!(fs::read(dir.join(DAMAGED_NAME)).unwrap(), body); // kept as it was
+            #[cfg(unix)]
+            assert_eq!(mode(&dir.join(DAMAGED_NAME)), 0o600);
+            // The app quit before saving: the next start isn't a first run either
+            assert_eq!(load(&dir, &older), defaults);
+        }
+
+        // Once saved, the settings load as usual and the kept copy stays
+        save(&dir, &json!({ "saveSessions": false })).unwrap();
+        assert_eq!(load(&dir, &older), Loaded { settings: Some(json!({ "saveSessions": false })), damaged: false });
+        assert!(dir.join(DAMAGED_NAME).exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -78,6 +78,8 @@ export function useGhostAI() {
   // False until the settings saved on disk have been read. Nothing is written
   // back before that, so the defaults never overwrite the stored settings.
   const [settingsLoaded, setSettingsLoaded] = useState(false)
+  // The stored settings couldn't be used and the defaults replaced them
+  const [settingsDamaged, setSettingsDamaged] = useState(false)
   const [queue, setQueue] = useState<QueuedRequest[]>([])
   // Prompt size of the last request, for the title-bar context indicator
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null)
@@ -98,7 +100,10 @@ export function useGhostAI() {
     Promise.resolve()
       .then(() => window.ghostAPI.settingsLoad())
       .then(res => {
-        if (!cancelled) setSettings(mergeSettings(DEFAULT_SETTINGS, res?.settings))
+        if (cancelled) return
+        // Damaged settings: the defaults, but not a new user (no first-run setup)
+        setSettings(mergeSettings(DEFAULT_SETTINGS, res?.damaged ? {} : res?.settings))
+        setSettingsDamaged(Boolean(res?.damaged))
       })
       .catch(err => console.error('Failed to load settings:', err))
       .finally(() => {
@@ -366,6 +371,8 @@ export function useGhostAI() {
     setSettings(prev => ({ ...prev, ...newSettings }))
   }, [])
 
+  const dismissSettingsDamaged = useCallback(() => setSettingsDamaged(false), [])
+
   return {
     messages,
     isStreaming,
@@ -376,6 +383,8 @@ export function useGhostAI() {
     models,
     settings,
     settingsLoaded,
+    settingsDamaged,
+    dismissSettingsDamaged,
     shortcutErrors,
     sendMessage,
     stopGeneration,

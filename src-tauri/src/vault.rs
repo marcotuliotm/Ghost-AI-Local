@@ -244,7 +244,9 @@ pub fn restrict(path: &Path, mode: u32) {
 #[cfg(not(unix))]
 pub fn restrict(_: &Path, _: u32) {}
 
-/// Writes `data` to a file readable by this user only (mode 0600)
+/// Writes `data` to a file readable by this user only (mode 0600) and waits
+/// until it is on the disk: callers then rename it over the previous version,
+/// and a power cut must not leave an empty file in its place
 pub fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
     use std::io::Write;
     let mut options = fs::OpenOptions::new();
@@ -256,6 +258,7 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
     }
     let mut file = options.open(path).map_err(|e| e.to_string())?;
     file.write_all(data).map_err(|e| e.to_string())?;
+    file.sync_all().map_err(|e| e.to_string())?;
     restrict(path, 0o600);
     Ok(())
 }

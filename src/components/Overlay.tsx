@@ -44,6 +44,9 @@ interface OverlayProps {
   models: ModelInfo[]
   settings: Settings
   settingsLoaded?: boolean
+  // The saved settings couldn't be read and the defaults are in use
+  settingsDamaged?: boolean
+  dismissSettingsDamaged?: () => void
   connectionError?: string | null
   queuedCount?: number
   stopGeneration?: () => void
@@ -78,6 +81,8 @@ export function Overlay({
   models,
   settings,
   settingsLoaded = true,
+  settingsDamaged = false,
+  dismissSettingsDamaged,
   connectionError = null,
   queuedCount = 0,
   stopGeneration,
@@ -517,6 +522,21 @@ export function Overlay({
           </div>
         </div>
       </div>
+
+      {settingsDamaged && (
+        <div className="mx-3 mt-2 bg-ghost-error/20 rounded-lg px-3 py-2 text-callout flex items-start gap-2">
+          <p className="flex-1 text-ghost-error-text" role="alert">
+            Your settings file was damaged, so the default settings are in use: sessions aren&apos;t saved and the
+            window is hidden from screen sharing. Check Settings. The old file was kept as settings.damaged.json.
+          </p>
+          <button
+            onClick={dismissSettingsDamaged}
+            className="px-2.5 py-0.5 rounded-full bg-ghost-fill-strong text-ghost-text hover:bg-ghost-fill transition-colors no-drag"
+          >
+            OK
+          </button>
+        </div>
+      )}
 
       {/* Messages Area */}
       <div className="relative flex-1 min-h-0">
